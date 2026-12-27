@@ -208,7 +208,7 @@ async function runCheck() {
           `Terhubung. ${res.device.model || 'ONU'} terdeteksi dengan profil ${res.profileName}.`,
           ''
         );
-        setStatus('Modem siap. Pilih Pasang Patch untuk mulai.', 'ok');
+        setStatus('Modem siap. Lanjut ke Cek WAN.', 'ok');
       } else {
         showNote(
           $('checkMsg'),
@@ -242,30 +242,46 @@ function wanFields() {
 
 function renderService(service) {
   state.service = service || null;
-  const box = $('serviceSummary');
+  const wanBox = $('wanSummary');
+  const remoteBox = $('remoteSummary');
+  const ssidBox = $('ssidSummary');
+  const wanChip = $('wanChip');
   const chip = $('remoteChip');
+  const ssidChip = $('ssidChip');
   const list = $('wanList');
   list.innerHTML = '';
   if (!service) {
-    box.textContent = 'Belum dibaca.';
+    wanBox.textContent = 'Belum dibaca. Klik Cek WAN setelah Cek Modem.';
+    remoteBox.textContent = 'Belum dibaca. Klik Cek WAN dulu.';
+    ssidBox.textContent = 'Belum dibaca.';
+    setChip(wanChip, 'Belum dicek', 'neutral');
     setChip(chip, 'Belum dicek', 'neutral');
+    setChip(ssidChip, 'Belum dicek', 'neutral');
     return;
   }
   const s = service.summary || {};
-  const lines = [
+  wanBox.textContent = [
     `WAN internet: ${s.hasInternetWan ? 'ada' : 'belum ada'}`,
     `PPPoE: ${s.pppoeUp ? `terhubung ${s.activeWan.ip}` : 'belum dapat IP'}`,
+  ].join('\n');
+  remoteBox.textContent = [
     `Route: ${service.route && service.route.enabled ? `aktif → ${service.route.wan || '-'}` : 'mati'}`,
     `HTTPS: ${service.httpsEnabled ? 'aktif' : 'mati'}`,
     `Remote control: ${service.remoteEnabled ? 'aktif' : 'mati'}`,
-  ];
-  if (service.wifi && service.wifi.length) {
-    lines.push(`SSID: ${service.wifi.map((w) => w.ssid).filter(Boolean).join(', ')}`);
-  }
-  box.textContent = lines.join('\n');
+  ].join('\n');
+  const ssids = (service.wifi || []).map((w) => w.ssid).filter(Boolean);
+  ssidBox.textContent = ssids.length ? `SSID terpasang: ${ssids.join(', ')}` : 'SSID belum terbaca.';
+
+  if (s.pppoeUp) setChip(wanChip, 'PPPoE up', 'ok');
+  else if (s.hasInternetWan) setChip(wanChip, 'PPPoE turun', 'warn');
+  else setChip(wanChip, 'Belum ada WAN', 'fail');
+
   if (s.remoteReady) setChip(chip, 'Siap patch', 'ok');
   else if (s.pppoeUp) setChip(chip, 'Remote belum', 'warn');
   else setChip(chip, 'PPPoE turun', 'fail');
+
+  if (ssids.length) setChip(ssidChip, 'Terbaca', 'ok');
+  else setChip(ssidChip, 'Belum terbaca', 'neutral');
   for (const w of service.wans || []) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -472,7 +488,7 @@ async function init() {
   $('btnVerify').addEventListener('click', runVerify);
   $('btnRestart').addEventListener('click', runRestart);
   $('btnRollback').addEventListener('click', runRollback);
-  $('btnInspect').addEventListener('click', () => runService('Cek Layanan', (args) => window.fiberfix.inspect(args)));
+  $('btnInspect').addEventListener('click', () => runService('Cek WAN', (args) => window.fiberfix.inspect(args)));
   $('btnAddWan').addEventListener('click', async () => {
     const wan = wanFields();
     const ok = await askConfirm('Tambah WAN PPPoE?', `VLAN ${wan.vlan || '-'} priority ${wan.priority}, user ${wan.username || '-'}. LAN 1–4 dan SSID 1 akan diikat ke WAN ini.`, 'Tambah');

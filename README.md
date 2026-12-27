@@ -12,32 +12,30 @@ Alat teknisi untuk memasang patch firewall/remote-management pada ONU FiberHome
 | Produk | Nama | Artefak |
 |---|---|---|
 | Brand | **FiberFix** | — |
-| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.2.0-macOS-arm64.zip` |
-| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.2.0.apk` |
+| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.2.1-macOS-arm64.zip` |
+| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.2.1.apk` |
 
 Artefak rilis tersedia di halaman **Releases** repo ini.
 
-## Download v0.2.0
+## Download v0.2.1
 
-- [FiberFix Desktop 0.2.0 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.2.0/FiberFix-Desktop-0.2.0-macOS-arm64.zip)
-- [FiberFix Teknisi 0.2.0 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.2.0/FiberFix-Teknisi-0.2.0.apk)
-- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.2.0/SHA256SUMS.txt)
+- [FiberFix Desktop 0.2.1 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.2.1/FiberFix-Desktop-0.2.1-macOS-arm64.zip)
+- [FiberFix Teknisi 0.2.1 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.2.1/FiberFix-Teknisi-0.2.1.apk)
+- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.2.1/SHA256SUMS.txt)
 
-## Fitur
+## Alur teknisi
 
-- **Cek Modem** — login web admin, baca model/software/hardware/serial, cocokkan
-  dengan profil build. Build tak dikenal tidak diizinkan dipatch.
-- **Cek Layanan** — daftar WAN, status PPPoE, IP, route default, HTTPS, remote control, dan SSID.
-- **Tambah / Hapus WAN** — PPPoE INTERNET route. Input teknisi: username, password, VLAN, priority.
-  LAN 1–4 dan SSID 1 diikat otomatis. VLAN yang sudah ada ditolak.
-- **Siapkan Remote** — hanya jika PPPoE sudah dapat IP: aktifkan default route ke WAN itu,
-  HTTPS, dan remote control.
-- **Set SSID 1** — ubah SSID 2.4 GHz utama. Password Wi-Fi wajib diisi ulang.
-- **Siapkan & Patch** — alur lapangan: pastikan PPPoE naik, siapkan remote, lalu pasang patch.
-  Patch ditahan jika PPPoE belum dapat IP atau route/HTTPS/remote belum aktif.
-- **Pasang Patch** — bootstrap lewat Config Restore → ONU reboot → root shell
-  sementara → pasang hook final `/fhconf/ppp/ip-up` → verifikasi rule → cleanup.
-- **Verifikasi Rule**, **Restart ONU**, **Rollback**.
+Urutan kartu di aplikasi mengikuti alur lapangan:
+
+1. **Cek Modem** — login web admin, baca model/software/hardware/serial, cocokkan
+   dengan profil build. Build tak dikenal tidak diizinkan dipatch.
+2. **Cek WAN** — daftar WAN, status PPPoE, IP. Tambah / hapus WAN PPPoE INTERNET route
+   dengan input username, password, VLAN, priority. LAN 1–4 dan SSID 1 diikat otomatis.
+3. **Akses Remote** — hanya jika PPPoE sudah dapat IP: default route ke WAN itu,
+   HTTPS, dan remote control.
+4. **Patch ONU** — Pasang Patch, Verifikasi Rule, Restart ONU, Rollback. Patch ditahan
+   jika PPPoE belum dapat IP atau route/HTTPS/remote belum aktif.
+5. **Set SSID** — opsional, terakhir. Ubah SSID 2.4 GHz utama; password Wi-Fi wajib diisi ulang.
 
 ## Isi repo
 
@@ -52,24 +50,22 @@ docs/TECHNICAL.md                     # catatan teknis singkat
 
 ## Pemakaian teknisi — macOS
 
-1. Unduh `FiberFix-Desktop-0.2.0-macOS-arm64.zip`, ekstrak, buka
+1. Unduh `FiberFix-Desktop-0.2.1-macOS-arm64.zip`, ekstrak, buka
    `FiberFix Desktop.app`. Karena unsigned/ad-hoc: klik kanan → **Open**, atau:
    ```sh
    xattr -dr com.apple.quarantine "/Applications/FiberFix Desktop.app"
    ```
 2. Sambungkan laptop ke LAN / Wi-Fi ONU.
-3. Isi password admin, klik **Cek Modem**, lalu **Cek Layanan**.
-4. Jika PPPoE belum ada, isi username, password, VLAN, dan priority, lalu **Tambah WAN**.
-5. Setelah PPPoE dapat IP, klik **Siapkan Remote** atau langsung **Siapkan & Patch**.
-6. **Pasang Patch** ditolak jika route, HTTPS, dan remote control belum aktif.
+3. Ikuti kartu berurutan: **1. Cek Modem** → **2. Cek WAN** → **3. Akses Remote**
+   → **4. Patch ONU** → **5. Set SSID** (opsional).
 
 ## Pemakaian teknisi — Android
 
-1. Install `FiberFix-Teknisi-0.2.0.apk` (izinkan install dari sumber tidak
+1. Install `FiberFix-Teknisi-0.2.1.apk` (izinkan install dari sumber tidak
    dikenal).
 2. Sambungkan HP ke Wi-Fi/LAN ONU.
-3. Buka **FiberFix Teknisi**, cek password admin, tekan **Cek Modem** lalu **Cek Layanan**.
-4. Isi WAN bila PPPoE belum naik, lalu **Siapkan Remote** atau **Siapkan & Patch**.
+3. Ikuti kartu berurutan: **1. Cek Modem** → **2. Cek WAN** → **3. Akses Remote**
+   → **4. Patch ONU** → **5. Set SSID** (opsional).
 
 ## Cara kerja teknis
 

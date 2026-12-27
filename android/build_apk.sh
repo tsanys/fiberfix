@@ -33,7 +33,7 @@ fi
 gradle --no-daemon assembleRelease
 
 VERSION=$(sed -n "s/.*versionName *['\"]\([^'\"]*\)['\"].*/\1/p" app/build.gradle | head -1)
-[ -n "$VERSION" ] || VERSION=0.2.0
+[ -n "$VERSION" ] || VERSION=0.2.1
 mkdir -p dist
 OUT="dist/FiberFix-Teknisi-${VERSION}.apk"
 cp -f app/build/outputs/apk/release/app-release.apk "$OUT"

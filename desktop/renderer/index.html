@@ -20,7 +20,7 @@
     </div>
     <div class="top-meta">
       <span id="profileBadge" class="chip chip-neutral">Profil: —</span>
-      <span id="versionBadge" class="version">v0.2.0</span>
+      <span id="versionBadge" class="version">v0.2.1</span>
     </div>
   </header>
 
@@ -28,7 +28,7 @@
     <section class="card connection-card" aria-labelledby="connTitle">
       <div class="card-head">
         <div>
-          <h2 id="connTitle">Koneksi ONU</h2>
+          <h2 id="connTitle">1. Cek Modem</h2>
           <p class="sub">Sambungkan laptop ke LAN / Wi-Fi ONU sebelum memulai.</p>
         </div>
       </div>
@@ -51,67 +51,34 @@
       <div id="checkMsg" class="inline-note hidden"></div>
     </section>
 
-    <div class="two-col">
-      <section class="card device-card" aria-labelledby="devTitle">
-        <div class="card-head">
-          <div>
-            <h2 id="devTitle">Informasi Perangkat</h2>
-            <p class="sub">Terbaca otomatis setelah Cek Modem.</p>
-          </div>
-          <span id="compatChip" class="chip chip-neutral">Belum dicek</span>
-        </div>
-        <dl class="info-grid">
-          <div><dt>Model</dt><dd id="infoModel">—</dd></div>
-          <div><dt>Software</dt><dd id="infoSoftware">—</dd></div>
-          <div><dt>Hardware</dt><dd id="infoHardware">—</dd></div>
-          <div><dt>Serial / ONT ID</dt><dd id="infoSerial">—</dd></div>
-          <div><dt>PON Type</dt><dd id="infoPon">—</dd></div>
-          <div><dt>Status ONU</dt><dd id="infoState">—</dd></div>
-        </dl>
-        <div id="compatNote" class="inline-note hidden"></div>
-      </section>
-
-      <section class="card action-card" aria-labelledby="actTitle">
-        <div class="card-head">
-          <div>
-            <h2 id="actTitle">Tindakan</h2>
-            <p class="sub">Pasang, cek, atau rollback patch firewall.</p>
-          </div>
-        </div>
-        <div class="actions">
-          <button id="btnInstall" type="button" class="btn action install" disabled>
-            <span class="action-title">1. Pasang Patch</span>
-            <span class="action-sub">Backup &amp; pasang hook ip-up</span>
-          </button>
-          <button id="btnVerify" type="button" class="btn action" disabled>
-            <span class="action-title">2. Verifikasi Rule</span>
-            <span class="action-sub">Cek rule web ANI, WAN ACL, TR-069</span>
-          </button>
-          <button id="btnRestart" type="button" class="btn action" disabled>
-            <span class="action-title">Restart ONU</span>
-            <span class="action-sub">Reboot ONU lewat web admin</span>
-          </button>
-          <button id="btnRollback" type="button" class="btn action danger" disabled>
-            <span class="action-title">Rollback</span>
-            <span class="action-sub">Kembalikan ip-up bawaan</span>
-          </button>
-        </div>
-        <div class="status-line">
-          <span id="statusDot" class="dot"></span>
-          <span id="statusText">Siap.</span>
-        </div>
-      </section>
-    </div>
-
-    <section class="card service-card" aria-labelledby="svcTitle">
+    <section class="card device-card" aria-labelledby="devTitle">
       <div class="card-head">
         <div>
-          <h2 id="svcTitle">WAN &amp; Akses Remote</h2>
-          <p class="sub">Pastikan PPPoE naik, arahkan route, nyalakan HTTPS dan remote control, baru pasang patch.</p>
+          <h2 id="devTitle">Informasi Perangkat</h2>
+          <p class="sub">Terbaca otomatis setelah Cek Modem.</p>
         </div>
-        <span id="remoteChip" class="chip chip-neutral">Belum dicek</span>
+        <span id="compatChip" class="chip chip-neutral">Belum dicek</span>
       </div>
-      <div id="serviceSummary" class="service-summary">Belum dibaca. Klik Cek Layanan setelah Cek Modem.</div>
+      <dl class="info-grid">
+        <div><dt>Model</dt><dd id="infoModel">—</dd></div>
+        <div><dt>Software</dt><dd id="infoSoftware">—</dd></div>
+        <div><dt>Hardware</dt><dd id="infoHardware">—</dd></div>
+        <div><dt>Serial / ONT ID</dt><dd id="infoSerial">—</dd></div>
+        <div><dt>PON Type</dt><dd id="infoPon">—</dd></div>
+        <div><dt>Status ONU</dt><dd id="infoState">—</dd></div>
+      </dl>
+      <div id="compatNote" class="inline-note hidden"></div>
+    </section>
+
+    <section class="card service-card" aria-labelledby="wanTitle">
+      <div class="card-head">
+        <div>
+          <h2 id="wanTitle">2. Cek WAN</h2>
+          <p class="sub">Pastikan WAN PPPoE sudah ada dan dapat IP sebelum lanjut ke akses remote.</p>
+        </div>
+        <span id="wanChip" class="chip chip-neutral">Belum dicek</span>
+      </div>
+      <div id="wanSummary" class="service-summary">Belum dibaca. Klik Cek WAN setelah Cek Modem.</div>
       <div id="wanList" class="wan-list"></div>
       <div class="form-grid">
         <label class="field"><span>Username PPPoE</span><input id="wanUser" type="text" spellcheck="false" autocomplete="off" /></label>
@@ -119,19 +86,81 @@
         <label class="field"><span>VLAN</span><input id="wanVlan" type="number" min="1" max="4094" inputmode="numeric" /></label>
         <label class="field"><span>Priority</span><input id="wanPri" type="number" min="0" max="7" value="0" inputmode="numeric" /></label>
       </div>
-      <div class="form-grid">
-        <label class="field"><span>SSID 1 (opsional)</span><input id="ssidInput" type="text" maxlength="32" spellcheck="false" autocomplete="off" placeholder="Hanya SSID 2.4 GHz utama" /></label>
-        <label class="field"><span>Password Wi-Fi</span><input id="ssidPass" type="password" maxlength="63" spellcheck="false" autocomplete="off" placeholder="Wajib jika SSID diubah, 8–63" /></label>
-      </div>
       <div class="service-actions">
-        <button id="btnInspect" type="button" class="btn ghost" disabled>Cek Layanan</button>
+        <button id="btnInspect" type="button" class="btn primary" disabled>Cek WAN</button>
         <button id="btnAddWan" type="button" class="btn ghost" disabled>Tambah WAN</button>
         <button id="btnDeleteWan" type="button" class="btn ghost" disabled>Hapus WAN</button>
-        <button id="btnRemote" type="button" class="btn ghost" disabled>Siapkan Remote</button>
-        <button id="btnSsid" type="button" class="btn ghost" disabled>Set SSID</button>
-        <button id="btnField" type="button" class="btn primary" disabled>Siapkan &amp; Patch</button>
       </div>
-      <p class="hint">Tambah WAN mengikat LAN 1–4 dan SSID 1. Hapus WAN memutus internet VLAN itu. Ubah SSID hanya untuk SSID 1 dan wajib mengisi ulang password Wi-Fi. Siapkan &amp; Patch menolak lanjut jika PPPoE belum dapat IP.</p>
+      <p class="hint">Tambah WAN mengikat LAN 1–4 dan SSID 1. Hapus WAN memutus internet pada VLAN itu.</p>
+    </section>
+
+    <section class="card service-card" aria-labelledby="remoteTitle">
+      <div class="card-head">
+        <div>
+          <h2 id="remoteTitle">3. Akses Remote</h2>
+          <p class="sub">Arahkan default route ke WAN yang PPPoE-nya sudah naik, lalu aktifkan HTTPS dan remote control.</p>
+        </div>
+        <span id="remoteChip" class="chip chip-neutral">Belum dicek</span>
+      </div>
+      <div id="remoteSummary" class="service-summary">Belum dibaca. Klik Cek WAN dulu.</div>
+      <div class="service-actions">
+        <button id="btnRemote" type="button" class="btn primary" disabled>Siapkan Remote</button>
+      </div>
+      <p class="hint">Tombol ini ditahan jika belum ada WAN INTERNET yang PPPoE-nya mendapat IP.</p>
+    </section>
+
+    <section class="card action-card" aria-labelledby="actTitle">
+      <div class="card-head">
+        <div>
+          <h2 id="actTitle">4. Patch ONU</h2>
+          <p class="sub">Pasang hook setelah akses remote siap, lalu verifikasi rule atau rollback bila perlu.</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="btnInstall" type="button" class="btn action install" disabled>
+          <span class="action-title">Pasang Patch</span>
+          <span class="action-sub">Backup &amp; pasang hook ip-up</span>
+        </button>
+        <button id="btnVerify" type="button" class="btn action" disabled>
+          <span class="action-title">Verifikasi Rule</span>
+          <span class="action-sub">Cek rule web ANI, WAN ACL, TR-069</span>
+        </button>
+        <button id="btnRestart" type="button" class="btn action" disabled>
+          <span class="action-title">Restart ONU</span>
+          <span class="action-sub">Reboot ONU lewat web admin</span>
+        </button>
+        <button id="btnRollback" type="button" class="btn action danger" disabled>
+          <span class="action-title">Rollback</span>
+          <span class="action-sub">Kembalikan ip-up bawaan</span>
+        </button>
+      </div>
+      <div class="service-actions">
+        <button id="btnField" type="button" class="btn ghost" disabled>Siapkan Remote &amp; Pasang Patch</button>
+      </div>
+      <p class="hint">Pasang Patch ditahan jika PPPoE belum dapat IP atau route, HTTPS, dan remote control belum aktif.</p>
+      <div class="status-line">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusText">Siap.</span>
+      </div>
+    </section>
+
+    <section class="card service-card" aria-labelledby="ssidTitle">
+      <div class="card-head">
+        <div>
+          <h2 id="ssidTitle">5. Set SSID</h2>
+          <p class="sub">Opsional. Ubah SSID 2.4 GHz utama setelah patch terpasang.</p>
+        </div>
+        <span id="ssidChip" class="chip chip-neutral">Belum dicek</span>
+      </div>
+      <div id="ssidSummary" class="service-summary">Belum dibaca.</div>
+      <div class="form-grid">
+        <label class="field"><span>SSID 1</span><input id="ssidInput" type="text" maxlength="32" spellcheck="false" autocomplete="off" placeholder="Nama SSID 2.4 GHz utama" /></label>
+        <label class="field"><span>Password Wi-Fi</span><input id="ssidPass" type="password" maxlength="63" spellcheck="false" autocomplete="off" placeholder="Wajib diisi ulang, 8–63" /></label>
+      </div>
+      <div class="service-actions">
+        <button id="btnSsid" type="button" class="btn ghost" disabled>Set SSID</button>
+      </div>
+      <p class="hint">Hanya SSID 1 yang didukung. Password Wi-Fi wajib diisi ulang karena ONU tidak mengembalikan password lama.</p>
     </section>
 
     <section id="verifyCard" class="card verify-card hidden" aria-labelledby="verTitle">
