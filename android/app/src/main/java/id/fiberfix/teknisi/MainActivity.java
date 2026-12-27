@@ -7,6 +7,9 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.provider.Settings;
 import android.graphics.Typeface;
@@ -76,7 +79,8 @@ public class MainActivity extends Activity {
     private boolean populating;
     private boolean remoteReady;
     private TextView infoModel, infoSoftware, infoHardware, infoSerial, infoPon, infoState;
-    private TextView compatChip, compatNote, checkMsg, statusText, verifyChip, warningBox;
+    private TextView compatChip, compatNote, connChip, connAdvice, checkMsg, statusText, verifyChip, warningBox;
+    private String connType = "unknown";
     private LinearLayout verifyList;
     private LinearLayout verifyCard;
     private TextView logView;
@@ -322,7 +326,6 @@ public class MainActivity extends Activity {
                     if (snap == null || !snap.pppoeUp) throw new FiberFixEngine.FiberException("WAN tersimpan, tetapi PPPoE belum dapat IP.");
                 }
                 Provision.configureRemote(web, snap, log);
-                if (!ssid.trim().isEmpty()) Provision.setSsid(web, Provision.read(web), ssidNo, ssid, ssidPw);
                 prep.service = Provision.read(web);
                 if (!prep.service.remoteReady) throw new FiberFixEngine.FiberException("Akses remote belum lengkap. Patch tidak dijalankan.");
                 prep.ok = true;
@@ -333,15 +336,29 @@ public class MainActivity extends Activity {
                 web.logout();
             }
             FiberFixEngine.OperationResult patch = null;
-            if (prep.ok) patch = FiberFixEngine.installPatch(getAssets(), host, pw, log);
+            Provision.Result ssidResult = null;
+            if (prep.ok) {
+                patch = FiberFixEngine.installPatch(getAssets(), host, pw, log);
+                if (patch != null && patch.ok && !ssid.trim().isEmpty()) {
+                    log.log("Patch selesai. Mengatur SSID sebagai langkah terakhir.");
+                    ssidResult = Provision.ssid(host, pw, profile, ssidNo, ssid, ssidPw, log);
+                }
+            }
             Provision.Result shown = prep;
+            Provision.Result ssidShown = ssidResult;
             FiberFixEngine.OperationResult patched = patch;
             runOnUiThread(() -> {
                 if (shown.service != null) showService(shown.service);
+                if (ssidShown != null && ssidShown.service != null) showService(ssidShown.service);
                 if (patched != null && patched.checks != null && !patched.checks.isEmpty()) renderVerify(patched.checks, patched.warnings);
                 if (patched != null && patched.ok) {
-                    statusText.setText("Siapkan & Patch selesai.");
-                    showNote(checkMsg, "WAN, remote, dan patch selesai.", 0);
+                    if (ssidShown != null && !ssidShown.ok) {
+                        statusText.setText("Patch selesai, SSID gagal.");
+                        showNote(checkMsg, "Patch selesai, tetapi pengaturan SSID gagal: " + (ssidShown.error == null ? "lihat log" : ssidShown.error), 2);
+                    } else {
+                        statusText.setText(ssidShown != null ? "Siapkan, Patch & SSID selesai." : "Siapkan & Patch selesai.");
+                        showNote(checkMsg, ssidShown != null ? "WAN, remote, patch, dan SSID selesai." : "WAN, remote, dan patch selesai.", 0);
+                    }
                 } else {
                     statusText.setText("Siapkan & Patch gagal.");
                     showNote(checkMsg, shown.error != null ? shown.error : (patched != null && patched.error != null ? patched.error : "Gagal. Lihat log."), 2);
@@ -349,6 +366,54 @@ public class MainActivity extends Activity {
                 setBusy(false, null);
             });
         });
+    }
+
+    private void updateConnectionType() {
+        String type = "unknown";
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network n = cm.getActiveNetwork();
+                NetworkCapabilities caps = n == null ? null : cm.getNetworkCapabilities(n);
+                if (caps != null) {
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) type = "lan";
+                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) type = "wifi";
+                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) type = "cellular";
+                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) type = "other";
+                }
+            }
+        } catch (Exception ignored) {}
+        connType = type;
+        if (connChip != null) {
+            String label = "Koneksi: —";
+            int bg = C_SOFT_NEUTRAL, fg = Color.parseColor("#4B5B64");
+            if ("lan".equals(type)) { label = "LAN (stabil)"; bg = C_SOFT_GREEN; fg = C_GREEN; }
+            else if ("wifi".equals(type)) { label = "Wi-Fi (bisa putus)"; bg = C_SOFT_AMBER; fg = Color.parseColor("#85510F"); }
+            else if ("cellular".equals(type)) { label = "Data seluler"; bg = C_SOFT_RED; fg = C_RED; }
+            else if ("other".equals(type)) { label = "Jaringan lain"; bg = C_SOFT_AMBER; fg = Color.parseColor("#85510F"); }
+            connChip.setText(label);
+            connChip.setTextColor(fg);
+            connChip.setBackground(rounded(bg, 20, 0, 0));
+        }
+        if (connAdvice == null) return;
+        if ("wifi".equals(type)) {
+            showNote(connAdvice, "Terhubung lewat Wi-Fi. Saat ONU reboot, SSID ONU hilang dan proses bisa gagal jika HP tidak tersambung kembali. Untuk Patch/Restart/Rollback/Set SSID sebaiknya pakai kabel LAN (USB-C Ethernet) ke port ONU.", 1);
+        } else if ("cellular".equals(type)) {
+            showNote(connAdvice, "Terhubung lewat data seluler. Sambungkan ke LAN atau Wi-Fi ONU agar 192.168.1.1 bisa dijangkau.", 2);
+        } else if ("other".equals(type)) {
+            showNote(connAdvice, "Koneksi ke ONU lewat jaringan lain. Pastikan VPN tidak mengganggu akses ke 192.168.1.1.", 1);
+        } else {
+            hideNote(connAdvice);
+        }
+    }
+
+    private String wifiWarning() {
+        updateConnectionType();
+        if ("wifi".equals(connType)) {
+            return "\n\nPERINGATAN: HP terhubung lewat Wi-Fi. Saat ONU reboot, Wi-Fi ONU hilang; tetap di dekat ONU dan sambungkan kembali ke SSID ONU bila terputus, atau pakai LAN/USB-C Ethernet untuk hasil paling stabil.";
+        }
+        if ("cellular".equals(connType)) return "\n\nPERINGATAN: HP tidak terhubung ke jaringan ONU (data seluler).";
+        return "";
     }
 
     private EditText makeInput(String value, boolean password) {
@@ -418,6 +483,7 @@ public class MainActivity extends Activity {
             appendLog("ERROR memuat profil: " + e.getMessage());
         }
         updateButtons();
+        updateConnectionType();
         renderUpdateButton();
         executor.execute(() -> {
             final Updater.UpdateInfo info = Updater.checkForUpdate(getApplicationContext());
@@ -444,8 +510,8 @@ public class MainActivity extends Activity {
             btnUpdate.setBackground(rounded(C_AMBER, 10, C_AMBER, 0));
         } else {
             btnUpdate.setText("Cek Update");
-            btnUpdate.setTextColor(Color.parseColor("#F5F2E8"));
-            btnUpdate.setBackground(rounded(Color.parseColor("#223F52"), 10, Color.parseColor("#587182"), 1));
+            btnUpdate.setTextColor(C_NAVY);
+            btnUpdate.setBackground(rounded(Color.parseColor("#F5F2E8"), 10, Color.parseColor("#F5F2E8"), 0));
         }
         btnUpdate.setAlpha(updating ? 0.6f : 1f);
     }
@@ -557,6 +623,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        updateConnectionType();
         if (pendingApkPath != null && getPackageManager().canRequestPackageInstalls()) {
             String p = pendingApkPath;
             pendingApkPath = null;
@@ -607,8 +674,17 @@ public class MainActivity extends Activity {
 
         // Connection card
         LinearLayout conn = card();
-        conn.addView(cardTitle("1. Cek Modem"));
-        TextView connSub = text("Sambungkan HP ke Wi-Fi / LAN ONU sebelum memulai.", 12, C_MUTED, false);
+        LinearLayout connHead = new LinearLayout(this);
+        connHead.setOrientation(LinearLayout.HORIZONTAL);
+        connHead.setGravity(Gravity.CENTER_VERTICAL);
+        connHead.addView(cardTitle("1. Cek Modem"));
+        connHead.addView(new View(this) {{ setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1)); }});
+        connChip = text("Koneksi: —", 11, Color.parseColor("#4B5B64"), true);
+        connChip.setPadding(dp(10), dp(5), dp(10), dp(5));
+        connChip.setBackground(rounded(C_SOFT_NEUTRAL, 20, 0, 0));
+        connHead.addView(connChip);
+        conn.addView(connHead);
+        TextView connSub = text("Sambungkan HP ke Wi-Fi / LAN ONU sebelum memulai. LAN lebih stabil untuk proses patch.", 12, C_MUTED, false);
         connSub.setPadding(0, dp(2), 0, dp(10));
         conn.addView(connSub);
 
@@ -648,6 +724,14 @@ public class MainActivity extends Activity {
         btnCheck.setLayoutParams(clp);
         btnCheck.setOnClickListener(v -> runCheck());
         conn.addView(btnCheck);
+
+        connAdvice = text("", 12, Color.parseColor("#85510F"), false);
+        connAdvice.setPadding(dp(12), dp(10), dp(12), dp(10));
+        connAdvice.setVisibility(View.GONE);
+        LinearLayout.LayoutParams calp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        calp.topMargin = dp(8);
+        connAdvice.setLayoutParams(calp);
+        conn.addView(connAdvice);
 
         checkMsg = text("", 12, C_GREEN, false);
         checkMsg.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -763,7 +847,7 @@ public class MainActivity extends Activity {
         btnRestart = makeButton("Restart ONU", C_SURFACE, C_INK, C_LINE);
         btnRollback = makeButton("Rollback", C_SURFACE, C_RED, Color.parseColor("#D8B5B5"));
         btnField = makeButton("Siapkan Remote & Pasang Patch", C_SURFACE, C_INK, C_LINE);
-        btnField.setOnClickListener(v -> confirmThenRun("Siapkan lalu pasang patch?", "Jika PPPoE belum naik dan isian WAN lengkap, WAN baru dibuat. Lalu route, HTTPS, remote control, dan patch. ONU reboot saat patch.", "Lanjutkan", this::runField));
+        btnField.setOnClickListener(v -> confirmThenRun("Siapkan lalu pasang patch?", "Jika PPPoE belum naik dan isian WAN lengkap, WAN baru dibuat. Lalu route, HTTPS, remote control, patch, dan SSID terakhir. ONU reboot saat patch." + wifiWarning(), "Lanjutkan", this::runField));
         btnInstall.setOnClickListener(v -> {
             if (!remoteReady) {
                 showNote(checkMsg, "Patch ditahan. Jalankan Cek Layanan dan Siapkan Remote dulu. PPPoE harus dapat IP, route, HTTPS, dan remote control harus aktif.", 2);
@@ -772,23 +856,23 @@ public class MainActivity extends Activity {
             }
             confirmThenRun(
                 "Pasang Patch FiberFix?",
-                "Akses remote sudah siap. ONU akan REBOOT otomatis (±1–2 menit), lalu hook dipasang supaya pengaturan remote tidak hilang.",
+                "Akses remote sudah siap. ONU akan REBOOT otomatis (±1–2 menit), lalu hook dipasang supaya pengaturan remote tidak hilang." + wifiWarning(),
                 "Pasang Patch",
                 () -> runOperation("install", "Memasang patch…"));
         });
         btnVerify.setOnClickListener(v -> confirmThenRun(
                 "Verifikasi Rule?",
-                "Verifikasi memasang ulang hook final lewat bootstrap sementara dan ONU akan REBOOT otomatis (±1–2 menit).",
+                "Verifikasi memasang ulang hook final lewat bootstrap sementara dan ONU akan REBOOT otomatis (±1–2 menit)." + wifiWarning(),
                 "Verifikasi",
                 () -> runOperation("verify", "Memverifikasi rule…")));
         btnRestart.setOnClickListener(v -> confirmThenRun(
                 "Restart ONU?",
-                "ONU akan di-reboot lewat web admin. Koneksi internet & Wi-Fi terputus sementara (±1–2 menit).",
+                "ONU akan di-reboot lewat web admin. Koneksi internet & Wi-Fi terputus sementara (±1–2 menit)." + wifiWarning(),
                 "Restart",
                 () -> runOperation("reboot", "Mengirim perintah restart…")));
         btnRollback.setOnClickListener(v -> confirmThenRun(
                 "Rollback ke hook bawaan?",
-                "Hook /fhconf/ppp/ip-up dikembalikan ke bawaan pabrik dan ONU akan REBOOT otomatis (±1–2 menit). Rule firewall akan hilang setelah reboot.",
+                "Hook /fhconf/ppp/ip-up dikembalikan ke bawaan pabrik dan ONU akan REBOOT otomatis (±1–2 menit). Rule firewall akan hilang setelah reboot." + wifiWarning(),
                 "Rollback",
                 () -> runOperation("rollback", "Melakukan rollback…")));
         act.addView(btnInstall);
@@ -833,7 +917,7 @@ public class MainActivity extends Activity {
         ssidInput = labeled(wifiCard, "Nama SSID", false);
         ssidPass = labeled(wifiCard, "Password Wi-Fi (wajib diisi ulang)", true);
         btnSsid = makeButton("Set SSID", C_SURFACE, C_INK, C_LINE);
-        btnSsid.setOnClickListener(v -> confirmThenRun("Ubah SSID " + selectedSsid + "?", "SSID " + selectedSsid + " menjadi \"" + ssidInput.getText() + "\". Password Wi-Fi wajib diisi ulang. Wi-Fi bisa putus sebentar.", "Set SSID", () -> runProvision("Set SSID", () -> Provision.ssid(host(), passInput.getText().toString(), profile, selectedSsid, ssidInput.getText().toString(), ssidPass.getText().toString(), makeLogger()))));
+        btnSsid.setOnClickListener(v -> confirmThenRun("Ubah SSID " + selectedSsid + "?", "SSID " + selectedSsid + " menjadi \"" + ssidInput.getText() + "\". Password Wi-Fi wajib diisi ulang. Wi-Fi bisa putus sebentar." + wifiWarning() + "\nSetelah SSID diganti, sambungkan ke SSID baru dengan password baru untuk melanjutkan.", "Set SSID", () -> runProvision("Set SSID", () -> Provision.ssid(host(), passInput.getText().toString(), profile, selectedSsid, ssidInput.getText().toString(), ssidPass.getText().toString(), makeLogger()))));
         wifiCard.addView(btnSsid);
         TextView wifiHint = text("Daftar SSID mengikuti dukungan ONU. Password Wi-Fi wajib 8–63 karakter.", 11, C_MUTED, false);
         wifiCard.addView(wifiHint);

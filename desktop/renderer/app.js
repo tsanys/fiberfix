@@ -14,7 +14,59 @@ const state = {
   updateInfo: null,
   updateBusy: false,
   lastUpdateLog: 0,
+  connType: 'unknown',
+  connIface: '',
 };
+
+function connLabel(type) {
+  if (type === 'lan') return 'LAN (stabil)';
+  if (type === 'wifi') return 'Wi-Fi (bisa putus saat reboot)';
+  if (type === 'cellular') return 'Data seluler';
+  if (type === 'other') return 'Jaringan lain';
+  return 'Tidak terdeteksi';
+}
+
+async function refreshConnectionInfo() {
+  const host = $('hostInput').value.trim() || '192.168.1.1';
+  try {
+    const info = await window.fiberfix.connectionInfo({ host });
+    state.connType = (info && info.type) || 'unknown';
+    state.connIface = (info && info.interface) || '';
+  } catch (_) {
+    state.connType = 'unknown';
+  }
+  const chip = $('connChip');
+  const advice = $('connAdvice');
+  if (!chip || !advice) return;
+  const type = state.connType;
+  if (type === 'lan') setChip(chip, `Koneksi: ${connLabel(type)}`, 'ok');
+  else if (type === 'wifi' || type === 'cellular') setChip(chip, `Koneksi: ${connLabel(type)}`, 'warn');
+  else setChip(chip, `Koneksi: ${connLabel(type)}`, 'neutral');
+  if (type === 'wifi') {
+    showNote(
+      advice,
+      'Terhubung lewat Wi-Fi. Saat ONU reboot, SSID ONU hilang dan proses bisa gagal jika laptop tidak tersambung kembali. Untuk Cek WAN / Siapkan Remote tidak masalah; untuk Patch/Restart/Rollback/Set SSID sebaiknya pakai kabel LAN ke port ONU.',
+      'warn'
+    );
+  } else if (type === 'cellular') {
+    showNote(advice, 'Terhubung lewat data seluler. Sambungkan ke LAN atau Wi-Fi ONU agar 192.168.1.1 bisa dijangkau.', 'bad');
+  } else if (type === 'other') {
+    showNote(advice, 'Koneksi ke ONU lewat jaringan lain. Pastikan tidak ada VPN yang mengganggu akses ke 192.168.1.1.', 'warn');
+  } else {
+    advice.classList.add('hidden');
+  }
+}
+
+async function wifiWarning() {
+  await refreshConnectionInfo();
+  if (state.connType === 'wifi') {
+    return '\n\nPERINGATAN: Laptop terhubung lewat Wi-Fi. Saat ONU reboot, Wi-Fi ONU hilang; jika tidak tersambung kembali, proses akan tertahan. Pakai kabel LAN ke port ONU untuk hasil paling stabil, atau tetap di dekat ONU dan sambungkan kembali ke SSID ONU saat diminta.';
+  }
+  if (state.connType === 'cellular') {
+    return '\n\nPERINGATAN: Laptop tidak terhubung ke jaringan ONU (data seluler). Sambungkan ke LAN/Wi-Fi ONU dulu.';
+  }
+  return '';
+}
 
 function nowTime() {
   const d = new Date();
@@ -393,7 +445,8 @@ async function runInstall() {
   const ok = await askConfirm(
     'Pasang Patch FiberFix?',
     `Perangkat: ${device.model || '?'} / ${device.software || '?'}\nSerial: ${device.serial || '?'}\nProfil: ${profile.displayName}\n\n` +
-      'Akses remote sudah siap. Aplikasi akan login admin, mengunggah bootstrap, dan ONU akan REBOOT otomatis (±1–2 menit). Setelah online kembali, hook final dipasang supaya pengaturan remote tidak hilang.',
+      'Akses remote sudah siap. Aplikasi akan login admin, mengunggah bootstrap, dan ONU akan REBOOT otomatis (±1–2 menit). Setelah online kembali, hook final dipasang supaya pengaturan remote tidak hilang.' +
+      (await wifiWarning()),
     'Pasang Patch'
   );
   if (!ok) return;
@@ -436,7 +489,8 @@ async function runVerify() {
   const profile = activeProfile();
   const ok = await askConfirm(
     'Verifikasi Rule?',
-    `Verifikasi akan memasang ulang hook final lewat bootstrap sementara dan ONU akan REBOOT otomatis (±1–2 menit).\n\nProfil: ${profile.displayName}\nLanjutkan?`,
+    `Verifikasi akan memasang ulang hook final lewat bootstrap sementara dan ONU akan REBOOT otomatis (±1–2 menit).\n\nProfil: ${profile.displayName}\nLanjutkan?` +
+      (await wifiWarning()),
     'Verifikasi'
   );
   if (!ok) return;
@@ -466,7 +520,8 @@ async function runRestart() {
   const { host, adminPassword } = currentConnection();
   const ok = await askConfirm(
     'Restart ONU?',
-    `ONU di ${host} akan di-reboot lewat web admin.\nKoneksi internet & Wi-Fi akan terputus sementara (±1–2 menit).\n\nLanjutkan?`,
+    `ONU di ${host} akan di-reboot lewat web admin.\nKoneksi internet & Wi-Fi akan terputus sementara (±1–2 menit).\n\nLanjutkan?` +
+      (await wifiWarning()),
     'Restart'
   );
   if (!ok) return;
@@ -498,7 +553,8 @@ async function runRollback() {
   const profile = activeProfile();
   const ok = await askConfirm(
     'Rollback ke hook bawaan?',
-    `Hook /fhconf/ppp/ip-up akan dikembalikan ke bawaan pabrik (${profile.displayName}) dan ONU akan REBOOT otomatis (±1–2 menit).\nRule firewall yang sudah terpasang akan hilang setelah reboot.\n\nLanjutkan?`,
+    `Hook /fhconf/ppp/ip-up akan dikembalikan ke bawaan pabrik (${profile.displayName}) dan ONU akan REBOOT otomatis (±1–2 menit).\nRule firewall yang sudah terpasang akan hilang setelah reboot.\n\nLanjutkan?` +
+      (await wifiWarning()),
     'Rollback'
   );
   if (!ok) return;
@@ -663,7 +719,13 @@ async function init() {
       showNote($('checkMsg'), `Isi nama SSID ${ssidIndex} dan password Wi-Fi (8–63).`, 'bad');
       return;
     }
-    const ok = await askConfirm('Ubah SSID?', `SSID ${ssidIndex} menjadi "${ssid}". Wi-Fi bisa putus sebentar.`, 'Set SSID');
+    const ok = await askConfirm(
+      'Ubah SSID?',
+      `SSID ${ssidIndex} menjadi "${ssid}". Wi-Fi bisa putus sebentar.` +
+        (await wifiWarning()) +
+        '\nSetelah SSID diganti, sambungkan ke SSID baru dengan password baru untuk melanjutkan.',
+      'Set SSID'
+    );
     if (!ok) return;
     await runService('Set SSID', (args) => window.fiberfix.ssid({ ...args, ssid, wifiPassword, ssidIndex }));
   });
@@ -676,7 +738,8 @@ async function init() {
     }
     const ok = await askConfirm(
       'Siapkan lalu pasang patch?',
-      'Jika PPPoE belum naik, WAN baru dibuat dari isian username/VLAN. Lalu route, HTTPS, dan remote control diaktifkan. ONU REBOOT saat patch dipasang.',
+      'Jika PPPoE belum naik, WAN baru dibuat dari isian username/VLAN. Lalu route, HTTPS, dan remote control diaktifkan. ONU REBOOT saat patch dipasang, baru SSID diubah terakhir.' +
+        (await wifiWarning()),
       'Lanjutkan'
     );
     if (!ok) return;
@@ -742,6 +805,9 @@ async function init() {
   }
   updateActionButtons();
   renderUpdateButton();
+  refreshConnectionInfo();
+  setInterval(refreshConnectionInfo, 5000);
+  $('hostInput').addEventListener('change', refreshConnectionInfo);
   setTimeout(() => checkUpdate(false), 1200);
 }
 

@@ -517,11 +517,16 @@ async function portOpen(host, port, timeout = 1200) {
   });
 }
 
-async function waitPort(host, port, wantOpen, timeoutMs = 8000) {
+async function waitPort(host, port, wantOpen, timeoutMs = 8000, onTick) {
   const start = Date.now();
+  let lastTick = 0;
   while (Date.now() - start < timeoutMs) {
     const isOpen = await portOpen(host, port, 900);
     if (isOpen === wantOpen) return true;
+    if (onTick && Date.now() - lastTick > 8000) {
+      lastTick = Date.now();
+      onTick(Math.floor((Date.now() - start) / 1000));
+    }
     await sleep(500);
   }
   return false;
@@ -907,11 +912,14 @@ async function checkModem({ host, adminPassword, profiles, log }) {
   }
 }
 
-async function waitDownThenUp(host, profile, expectDebugPort) {
+async function waitDownThenUp(host, profile, expectDebugPort, onWait) {
   const bs = profile.bootstrap || {};
   const debugPort = bs.debugPort || 27;
-  const timeoutMs = bs.rebootTimeoutMs || 160000;
+  const timeoutMs = bs.rebootTimeoutMs || 240000;
   const start = Date.now();
+  const notify = () => {
+    if (onWait) onWait(Math.floor((Date.now() - start) / 1000));
+  };
   // Fase 1: tunggu ONU turun (port 80 & debug port tertutup) karena reboot.
   let sawDown = false;
   while (Date.now() - start < Math.min(timeoutMs, 30000)) {
@@ -928,13 +936,18 @@ async function waitDownThenUp(host, profile, expectDebugPort) {
   }
   if (expectDebugPort) {
     const rem = Math.max(10000, timeoutMs - (Date.now() - start));
-    const opened = await waitPort(host, debugPort, true, rem);
-    if (!opened) throw new Error(`Root shell debug (port ${debugPort}) tidak terbuka setelah reboot. Periksa kembali ONU.`);
+    const opened = await waitPort(host, debugPort, true, rem, () => notify());
+    if (!opened) {
+      throw new Error(
+        `Root shell debug (port ${debugPort}) tidak terbuka setelah reboot. ` +
+          'Jika memakai Wi-Fi, pastikan laptop sudah tersambung kembali ke SSID ONU; jika tetap gagal, pakai kabel LAN lalu ulangi.'
+      );
+    }
     return;
   }
   // Untuk rollback: tunggu web hidup lagi.
-  const rem = Math.max(10000, timeoutMs - (Date.now() - start));
-  const deadline = Date.now() + rem;
+  const deadline = Date.now() + Math.max(10000, timeoutMs - (Date.now() - start));
+  let lastNotify = Date.now();
   while (Date.now() < deadline) {
     const p80 = await portOpen(host, 80, 900);
     if (p80) {
@@ -946,9 +959,16 @@ async function waitDownThenUp(host, profile, expectDebugPort) {
         /* coba lagi */
       }
     }
+    if (Date.now() - lastNotify > 8000) {
+      lastNotify = Date.now();
+      notify();
+    }
     await sleep(1000);
   }
-  throw new Error('Web ONU tidak kembali tersedia setelah reboot.');
+  throw new Error(
+    'Web ONU tidak kembali tersedia setelah reboot. ' +
+      'Jika memakai Wi-Fi, sambungkan kembali ke SSID ONU; jika tetap gagal, pakai kabel LAN lalu ulangi.'
+  );
 }
 
 async function bootstrapDebugShell(session, profile, emitProgress) {
@@ -969,8 +989,15 @@ async function bootstrapDebugShell(session, profile, emitProgress) {
   }
   session.log('Upload bootstrap diterima. ONU akan reboot otomatis ...');
   emitProgress('bootstrap', 'ok', 'Bootstrap terkirim, menunggu reboot');
-  emitProgress('reboot', 'running', 'Menunggu ONU reboot & root shell');
-  await waitDownThenUp(session.host, profile, true);
+  emitProgress('reboot', 'running', 'Menunggu ONU reboot & root shell — jika Wi-Fi putus, sambungkan kembali ke SSID ONU');
+  let nextRebootLog = 0;
+  await waitDownThenUp(session.host, profile, true, (sec) => {
+    emitProgress('reboot', 'running', `Menunggu ONU restart (${sec}s) — sambungkan kembali Wi-Fi ONU bila terputus`);
+    if (sec >= nextRebootLog) {
+      nextRebootLog = sec + 24;
+      session.log(`Masih menunggu ONU... (${sec}s). Jika memakai Wi-Fi, sambungkan kembali ke SSID ONU bila terputus.`);
+    }
+  });
   emitProgress('reboot', 'ok', 'ONU kembali online, root shell siap');
   session.log('Menghubungkan root shell sementara ...');
   const port = bs.debugPort || 27;
@@ -1169,8 +1196,15 @@ async function rollbackPatch({ host, adminPassword, profiles, profileId, log, pr
     }
     emitLog('Rollback diterima. ONU reboot otomatis ...');
     emitProgress('rollback', 'ok', 'Hook bawaan dikirim');
-    emitProgress('reboot', 'running', 'Menunggu ONU kembali online');
-    await waitDownThenUp(host, profile, false);
+    emitProgress('reboot', 'running', 'Menunggu ONU kembali online — jika Wi-Fi putus, sambungkan kembali ke SSID ONU');
+    let nextRbLog = 0;
+    await waitDownThenUp(host, profile, false, (sec) => {
+      emitProgress('reboot', 'running', `Menunggu ONU online (${sec}s) — sambungkan kembali Wi-Fi ONU bila terputus`);
+      if (sec >= nextRbLog) {
+        nextRbLog = sec + 24;
+        emitLog(`Masih menunggu ONU... (${sec}s). Jika memakai Wi-Fi, sambungkan kembali ke SSID ONU bila terputus.`);
+      }
+    });
     emitProgress('reboot', 'ok', 'ONU kembali online');
     result.ok = true;
     emitLog('Rollback selesai. Hook /fhconf/ppp/ip-up sudah kembali ke bawaan pabrik.');
@@ -1231,8 +1265,15 @@ async function rebootOnu({ host, adminPassword, profiles, log, progress }) {
     }
     emitLog('Perintah reboot diterima. Menunggu ONU restart ...');
     emitProgress('reboot', 'ok', 'ONU sedang restart');
-    emitProgress('wait', 'running', 'Menunggu ONU online kembali');
-    await waitDownThenUp(host, profile, false);
+    emitProgress('wait', 'running', 'Menunggu ONU online kembali — jika Wi-Fi putus, sambungkan kembali ke SSID ONU');
+    let nextWaitLog = 0;
+    await waitDownThenUp(host, profile, false, (sec) => {
+      emitProgress('wait', 'running', `Menunggu ONU online (${sec}s) — sambungkan kembali Wi-Fi ONU bila terputus`);
+      if (sec >= nextWaitLog) {
+        nextWaitLog = sec + 24;
+        emitLog(`Masih menunggu ONU... (${sec}s). Jika memakai Wi-Fi, sambungkan kembali ke SSID ONU bila terputus.`);
+      }
+    });
     emitProgress('wait', 'ok', 'ONU kembali online');
     result.ok = true;
     emitLog('Restart ONU selesai. Web ONU sudah tersedia kembali.');
@@ -1542,15 +1583,6 @@ async function fieldSetup({ host, adminPassword, profiles, profileId, appRoot, w
         step('remote', 'ok', 'Remote control aktif');
         snap = await provision.readSnapshot(web);
       }
-      if (ssid && String(ssid).trim()) {
-        step('ssid', 'running', 'SSID');
-        emit(`Mengatur SSID ${ssidIndex || 1}.`);
-        const posted = await provision.setSsid(web, snap.token, snap.wifi, { ssid, wifiPassword, ssidIndex });
-        if (posted.status && posted.status >= 400) throw new Error(`ONU menolak pengaturan SSID (HTTP ${posted.status}).`);
-        step('ssid', 'ok', String(ssid).trim());
-        await sleep(800);
-        snap = await provision.readSnapshot(web);
-      }
       const missing = [];
       if (!snap.route.enabled) missing.push('default route');
       if (!snap.httpsEnabled) missing.push('HTTPS');
@@ -1567,7 +1599,23 @@ async function fieldSetup({ host, adminPassword, profiles, profileId, appRoot, w
       const installed = await installPatch({ host, adminPassword, profiles, profileId, appRoot, log: emit, progress });
       result.patch = installed;
       result.ok = Boolean(installed && installed.ok);
-      if (!result.ok) result.error = (installed && installed.error) || 'Patch gagal.';
+      if (!result.ok) {
+        result.error = (installed && installed.error) || 'Patch gagal.';
+        return result;
+      }
+      if (ssid && String(ssid).trim()) {
+        step('ssid', 'running', 'SSID (terakhir)');
+        emit(`Patch selesai. Mengatur SSID ${ssidIndex || 1} sebagai langkah terakhir.`);
+        const ssidRes = await setSsidService({ host, adminPassword, profiles, profileId, ssid, wifiPassword, ssidIndex, log: emit });
+        result.ssid = ssidRes;
+        if (!ssidRes.ok) {
+          result.ok = false;
+          result.error = ssidRes.error || 'Patch selesai, tetapi pengaturan SSID gagal.';
+          return result;
+        }
+        if (ssidRes.service) result.service = ssidRes.service;
+        step('ssid', 'ok', String(ssid).trim());
+      }
       return result;
     }
     result.ok = true;
@@ -1600,8 +1648,18 @@ async function setSsidService({ host, adminPassword, profiles, profileId, ssid, 
       const posted = await provision.setSsid(web, before.token, before.wifi, spec);
       if (posted.status && posted.status >= 400) throw new Error(`ONU menolak pengaturan SSID (HTTP ${posted.status}).`);
       await sleep(1200);
-      return provision.readSnapshot(web);
+      try {
+        return await provision.readSnapshot(web);
+      } catch (e) {
+        emit(`Perubahan SSID sudah terkirim, tetapi verifikasi ulang gagal (${e.message}). Ini normal bila perangkat terhubung lewat Wi-Fi yang baru diganti. Sambungkan ke SSID "${spec.ssid}" dengan password baru, lalu Cek WAN.`);
+        return null;
+      }
     });
+    if (!service) {
+      result.ok = true;
+      result.verifyDeferred = true;
+      return result;
+    }
     result.ok = true;
     result.service = publicSnapshot(service);
     const now = (service.wifi || []).find((w) => w.index === spec.index);

@@ -65,6 +65,7 @@ public class Provision {
     public static class Result {
         public boolean ok;
         public String error;
+        public boolean verifyDeferred;
         public Snapshot service;
         public FiberFixEngine.OperationResult patch;
     }
@@ -508,8 +509,14 @@ public class Provision {
             if (log != null) log.log("Mengatur SSID " + index + " menjadi \"" + name.trim() + "\".");
             setSsid(web, snap, index, name, wifiPassword);
             try { Thread.sleep(1200); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-            r.service = read(web);
             r.ok = true;
+            try {
+                r.service = read(web);
+            } catch (Exception e) {
+                r.verifyDeferred = true;
+                if (log != null) log.log("Perubahan SSID sudah terkirim, tetapi verifikasi ulang gagal (" + e.getMessage() + "). Ini normal bila HP terhubung lewat Wi-Fi yang baru diganti. Sambungkan ke SSID \"" + name.trim() + "\" dengan password baru, lalu Cek WAN.");
+                return r;
+            }
             if (log != null) log.log("Pengaturan SSID terkirim.");
         } catch (Exception e) {
             r.error = e.getMessage();

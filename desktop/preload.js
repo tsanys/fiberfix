@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('fiberfix', {
   info: () => ipcRenderer.invoke('fiberfix:info'),
   profiles: () => ipcRenderer.invoke('fiberfix:profiles'),
+  connectionInfo: (args) => ipcRenderer.invoke('fiberfix:connectionInfo', args),
   check: (args) => ipcRenderer.invoke('fiberfix:check', args),
   install: (args) => ipcRenderer.invoke('fiberfix:install', args),
   verify: (args) => ipcRenderer.invoke('fiberfix:verify', args),

@@ -4,6 +4,7 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const onu = require('./src/onu');
 const updater = require('./src/updater');
+const { detectConnection } = require('./src/network');
 
 const APP_ROOT = __dirname;
 let mainWindow = null;
@@ -77,6 +78,8 @@ ipcMain.handle('fiberfix:info', () => ({
 }));
 
 ipcMain.handle('fiberfix:profiles', () => safeProfiles());
+
+ipcMain.handle('fiberfix:connectionInfo', (_event, args) => detectConnection(args && args.host));
 
 ipcMain.handle('fiberfix:updateCheck', async () => updater.checkForUpdate(app.getVersion()));
 

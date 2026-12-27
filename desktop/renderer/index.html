@@ -20,7 +20,7 @@
     </div>
     <div class="top-meta">
       <span id="profileBadge" class="chip chip-neutral">Profil: —</span>
-      <span id="versionBadge" class="version">v0.3.0</span>
+      <span id="versionBadge" class="version">v0.3.1</span>
       <button id="btnUpdate" type="button" class="btn ghost small update-btn" title="Cek update aplikasi">Cek Update</button>
     </div>
   </header>
@@ -30,8 +30,9 @@
       <div class="card-head">
         <div>
           <h2 id="connTitle">1. Cek Modem</h2>
-          <p class="sub">Sambungkan laptop ke LAN / Wi-Fi ONU sebelum memulai.</p>
+          <p class="sub">Sambungkan laptop ke LAN / Wi-Fi ONU sebelum memulai. LAN lebih stabil untuk proses patch.</p>
         </div>
+        <span id="connChip" class="chip chip-neutral">Koneksi: —</span>
       </div>
       <div class="connection-grid">
         <label class="field">
@@ -49,6 +50,7 @@
           <span class="btn-label">Cek Modem</span>
         </button>
       </div>
+      <div id="connAdvice" class="inline-note warn hidden"></div>
       <div id="checkMsg" class="inline-note hidden"></div>
     </section>
 

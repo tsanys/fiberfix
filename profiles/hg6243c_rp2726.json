@@ -16,7 +16,7 @@
     "configUploadPath": "/goform/cfg_upload",
     "configUploadField": "userfile",
     "configReferer": "/management/cfg_updown.asp",
-    "rebootTimeoutMs": 160000
+    "rebootTimeoutMs": 240000
   },
   "web": {
     "loginUser": "admin",

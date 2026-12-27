@@ -12,16 +12,16 @@ Alat teknisi untuk memasang patch firewall/remote-management pada ONU FiberHome
 | Produk | Nama | Artefak |
 |---|---|---|
 | Brand | **FiberFix** | — |
-| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.3.0-macOS-arm64.zip` |
-| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.3.0.apk` |
+| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.3.1-macOS-arm64.zip` |
+| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.3.1.apk` |
 
 Artefak rilis tersedia di halaman **Releases** repo ini.
 
-## Download v0.3.0
+## Download v0.3.1
 
-- [FiberFix Desktop 0.3.0 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.3.0/FiberFix-Desktop-0.3.0-macOS-arm64.zip)
-- [FiberFix Teknisi 0.3.0 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.3.0/FiberFix-Teknisi-0.3.0.apk)
-- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.3.0/SHA256SUMS.txt)
+- [FiberFix Desktop 0.3.1 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.3.1/FiberFix-Desktop-0.3.1-macOS-arm64.zip)
+- [FiberFix Teknisi 0.3.1 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.3.1/FiberFix-Teknisi-0.3.1.apk)
+- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.3.1/SHA256SUMS.txt)
 
 ## Alur teknisi
 
@@ -40,6 +40,19 @@ Urutan kartu di aplikasi mengikuti alur lapangan:
 5. **Set SSID** — opsional, terakhir. Daftar SSID mengikuti `MBSSID_MAX` yang didukung
    ONU (di HG6243C RP2726 saat ini 1 SSID). Jika ONU mendukung lebih dari satu SSID,
    pilih SSID dari daftar lalu isi nama dan password Wi-Fi baru.
+
+## Koneksi: LAN vs Wi-Fi
+
+- **LAN (disarankan untuk semua proses patch):** koneksi kabel tidak berubah saat ONU reboot,
+  jadi upload bootstrap, root shell, verifikasi, rollback, dan restart paling stabil.
+- **Wi-Fi:** aplikasi mendeteksi jenis koneksi dan menampilkan peringatan bila memakai Wi-Fi.
+  Saat ONU reboot, SSID ONU hilang sementara. Aplikasi menunggu hingga ±4 menit (240 detik),
+  menampilkan status penantian, dan otomatis lanjut begitu perangkat tersambung kembali ke
+  SSID ONU. Tetap di dekat ONU dan sambungkan kembali Wi-Fi ONU bila HP/laptop tidak
+  reconnect otomatis. Untuk Cek WAN dan Siapkan Remote, Wi-Fi tidak masalah.
+- **Set SSID dilakukan terakhir** setelah patch selesai. Jika koneksi putus karena SSID
+  diganti, aplikasi tetap menganggap pengiriman berhasil dan meminta menyambung ke SSID baru
+  untuk verifikasi ulang.
 
 ## Update aplikasi
 
@@ -65,7 +78,7 @@ docs/TECHNICAL.md                     # catatan teknis singkat
 
 ## Pemakaian teknisi — macOS
 
-1. Unduh `FiberFix-Desktop-0.3.0-macOS-arm64.zip`, ekstrak, buka
+1. Unduh `FiberFix-Desktop-0.3.1-macOS-arm64.zip`, ekstrak, buka
    `FiberFix Desktop.app`. Karena unsigned/ad-hoc: klik kanan → **Open**, atau:
    ```sh
    xattr -dr com.apple.quarantine "/Applications/FiberFix Desktop.app"
@@ -76,7 +89,7 @@ docs/TECHNICAL.md                     # catatan teknis singkat
 
 ## Pemakaian teknisi — Android
 
-1. Install `FiberFix-Teknisi-0.3.0.apk` (izinkan install dari sumber tidak
+1. Install `FiberFix-Teknisi-0.3.1.apk` (izinkan install dari sumber tidak
    dikenal).
 2. Sambungkan HP ke Wi-Fi/LAN ONU.
 3. Ikuti kartu berurutan: **1. Cek Modem** → **2. Cek WAN** → **3. Akses Remote**

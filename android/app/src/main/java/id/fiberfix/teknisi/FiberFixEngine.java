@@ -68,7 +68,7 @@ public class FiberFixEngine {
         public String configUploadPath = "/goform/cfg_upload";
         public String configUploadField = "userfile";
         public String configReferer = "/management/cfg_updown.asp";
-        public long rebootTimeoutMs = 160000;
+        public long rebootTimeoutMs = 240000;
         public String loginUser = "admin";
         public String defaultAdminPassword = "";
         public int tr069Port = 7547;
@@ -161,7 +161,7 @@ public class FiberFixEngine {
             p.configUploadPath = bs.optString("configUploadPath", "/goform/cfg_upload");
             p.configUploadField = bs.optString("configUploadField", "userfile");
             p.configReferer = bs.optString("configReferer", "/management/cfg_updown.asp");
-            p.rebootTimeoutMs = bs.optLong("rebootTimeoutMs", 160000);
+            p.rebootTimeoutMs = bs.optLong("rebootTimeoutMs", 240000);
         }
         JSONObject web = o.optJSONObject("web");
         if (web != null) {
@@ -832,7 +832,7 @@ public class FiberFixEngine {
         }
     }
 
-    private static void waitDownThenUp(String host, Profile p, boolean expectDebugPort) throws IOException {
+    private static void waitDownThenUp(String host, Profile p, boolean expectDebugPort, Logger log) throws IOException {
         long start = System.currentTimeMillis();
         long timeout = p.rebootTimeoutMs;
         boolean sawDown = false;
@@ -842,25 +842,33 @@ public class FiberFixEngine {
             if (!p80 && (!expectDebugPort || !p27)) { sawDown = true; break; }
             sleep(500);
         }
-        if (expectDebugPort) {
-            long rem = Math.max(10000, timeout - (System.currentTimeMillis() - start));
-            if (!waitPort(host, p.debugPort, true, rem)) {
-                throw new FiberException("Root shell debug (port " + p.debugPort + ") tidak terbuka setelah reboot. Periksa kembali ONU.");
-            }
-            return;
-        }
         long deadline = System.currentTimeMillis() + Math.max(10000, timeout - (System.currentTimeMillis() - start));
+        long lastNotify = 0;
         while (System.currentTimeMillis() < deadline) {
-            if (portOpen(host, 80, 900)) {
+            if (expectDebugPort) {
+                if (portOpen(host, p.debugPort, 900)) return;
+            } else if (portOpen(host, 80, 900)) {
                 try {
                     WebClient w = new WebClient(host);
                     Resp r = w.get("/login_inter.asp", null, 3000);
                     if (r.status == 200) return;
                 } catch (Exception ignored) {}
             }
+            long now = System.currentTimeMillis();
+            if (log != null && now - lastNotify > 8000) {
+                lastNotify = now;
+                long sec = (now - start) / 1000;
+                log.progress("reboot", "running", "Menunggu ONU restart (" + sec + "s) — sambungkan kembali Wi-Fi ONU bila terputus");
+                if (sec >= 8 && (sec % 24) < 8) {
+                    log.log("Masih menunggu ONU... (" + sec + "s). Jika memakai Wi-Fi, sambungkan kembali ke SSID ONU bila terputus.");
+                }
+            }
             sleep(1000);
         }
-        throw new FiberException("Web ONU tidak kembali tersedia setelah reboot.");
+        if (expectDebugPort) {
+            throw new FiberException("Root shell debug (port " + p.debugPort + ") tidak terbuka setelah reboot. Jika memakai Wi-Fi, pastikan HP tersambung kembali ke SSID ONU; jika tetap gagal, pakai kabel LAN lalu ulangi.");
+        }
+        throw new FiberException("Web ONU tidak kembali tersedia setelah reboot. Jika memakai Wi-Fi, sambungkan kembali ke SSID ONU; jika tetap gagal, pakai kabel LAN lalu ulangi.");
     }
 
     private static class Session {
@@ -939,8 +947,8 @@ public class FiberFixEngine {
             }
             log.log("Upload bootstrap diterima. ONU akan reboot otomatis ...");
             log.progress("bootstrap", "ok", "Bootstrap terkirim, menunggu reboot");
-            log.progress("reboot", "running", "Menunggu ONU reboot & root shell");
-            waitDownThenUp(host, p, true);
+            log.progress("reboot", "running", "Menunggu ONU reboot & root shell — jika Wi-Fi putus, sambungkan kembali ke SSID ONU");
+            waitDownThenUp(host, p, true, log);
             log.progress("reboot", "ok", "ONU kembali online, root shell siap");
             log.log("Menghubungkan root shell sementara ...");
             s.root = RootShell.open(host, p.debugPort);
@@ -1035,8 +1043,8 @@ public class FiberFixEngine {
             }
             log.log("Rollback diterima. ONU reboot otomatis ...");
             log.progress("rollback", "ok", "Hook bawaan dikirim");
-            log.progress("reboot", "running", "Menunggu ONU kembali online");
-            waitDownThenUp(host, p, false);
+            log.progress("reboot", "running", "Menunggu ONU kembali online — jika Wi-Fi putus, sambungkan kembali ke SSID ONU");
+            waitDownThenUp(host, p, false, log);
             log.progress("reboot", "ok", "ONU kembali online");
             res.ok = true;
             log.log("Rollback selesai. Hook /fhconf/ppp/ip-up sudah kembali ke bawaan pabrik.");
@@ -1074,8 +1082,8 @@ public class FiberFixEngine {
             }
             log.log("Perintah reboot diterima. Menunggu ONU restart ...");
             log.progress("reboot", "ok", "ONU sedang restart");
-            log.progress("wait", "running", "Menunggu ONU online kembali");
-            waitDownThenUp(host, p, false);
+            log.progress("wait", "running", "Menunggu ONU online kembali — jika Wi-Fi putus, sambungkan kembali ke SSID ONU");
+            waitDownThenUp(host, p, false, log);
             log.progress("wait", "ok", "ONU kembali online");
             res.ok = true;
             log.log("Restart ONU selesai. Web ONU sudah tersedia kembali.");

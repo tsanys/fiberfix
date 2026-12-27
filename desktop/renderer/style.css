@@ -257,6 +257,28 @@ main {
 
 .btn.ghost:hover:not(:disabled) { background: #f0ebde; }
 
+.topbar .btn.update-btn {
+  background: #f5f2e8;
+  border-color: #f5f2e8;
+  color: #142c3e;
+}
+
+.topbar .btn.update-btn:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: #ffffff;
+}
+
+.topbar .btn.update-btn.available {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #1a1a1a;
+}
+
+.topbar .btn.update-btn.available:hover:not(:disabled) {
+  background: #e17c1c;
+  border-color: #e17c1c;
+}
+
 .btn.small {
   height: 40px;
   padding: 0 12px;
