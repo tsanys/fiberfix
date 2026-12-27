@@ -12,16 +12,16 @@ Alat teknisi untuk memasang patch firewall/remote-management pada ONU FiberHome
 | Produk | Nama | Artefak |
 |---|---|---|
 | Brand | **FiberFix** | — |
-| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.3.2-macOS-arm64.zip` |
-| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.3.2.apk` |
+| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.3.3-macOS-arm64.zip` |
+| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.3.3.apk` |
 
 Artefak rilis tersedia di halaman **Releases** repo ini.
 
-## Download v0.3.2
+## Download v0.3.3
 
-- [FiberFix Desktop 0.3.2 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.3.2/FiberFix-Desktop-0.3.2-macOS-arm64.zip)
-- [FiberFix Teknisi 0.3.2 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.3.2/FiberFix-Teknisi-0.3.2.apk)
-- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.3.2/SHA256SUMS.txt)
+- [FiberFix Desktop 0.3.3 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.3.3/FiberFix-Desktop-0.3.3-macOS-arm64.zip)
+- [FiberFix Teknisi 0.3.3 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.3.3/FiberFix-Teknisi-0.3.3.apk)
+- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.3.3/SHA256SUMS.txt)
 
 ## Alur teknisi
 
@@ -79,7 +79,7 @@ docs/TECHNICAL.md                     # catatan teknis singkat
 
 ## Pemakaian teknisi — macOS
 
-1. Unduh `FiberFix-Desktop-0.3.2-macOS-arm64.zip`, ekstrak, buka
+1. Unduh `FiberFix-Desktop-0.3.3-macOS-arm64.zip`, ekstrak, buka
    `FiberFix Desktop.app`. Karena unsigned/ad-hoc: klik kanan → **Open**, atau:
    ```sh
    xattr -dr com.apple.quarantine "/Applications/FiberFix Desktop.app"
@@ -90,7 +90,7 @@ docs/TECHNICAL.md                     # catatan teknis singkat
 
 ## Pemakaian teknisi — Android
 
-1. Install `FiberFix-Teknisi-0.3.2.apk` (izinkan install dari sumber tidak
+1. Install `FiberFix-Teknisi-0.3.3.apk` (izinkan install dari sumber tidak
    dikenal).
 2. Sambungkan HP ke Wi-Fi/LAN ONU.
 3. Ikuti kartu berurutan: **1. Cek Modem** → **2. Cek WAN** → **3. Akses Remote**

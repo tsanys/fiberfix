@@ -139,6 +139,7 @@ public class MainActivity extends Activity {
         b.setPadding(dp(12), dp(8), dp(12), dp(8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
         lp.bottomMargin = dp(8);
         b.setLayoutParams(lp);
         b.setStateListAnimator(null);
@@ -781,29 +782,37 @@ public class MainActivity extends Activity {
 
         // Header
         LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setOrientation(LinearLayout.VERTICAL);
         header.setBackgroundColor(C_NAVY);
-        header.setPadding(dp(18), dp(18), dp(18), dp(18));
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(18), dp(16), dp(18), dp(14));
+        LinearLayout headerTop = new LinearLayout(this);
+        headerTop.setOrientation(LinearLayout.HORIZONTAL);
+        headerTop.setGravity(Gravity.CENTER_VERTICAL);
         TextView logo = text("FF", 18, Color.parseColor("#1A1A1A"), true);
         logo.setGravity(Gravity.CENTER);
         logo.setBackground(rounded(C_AMBER, 12, 0, 0));
         logo.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(46)));
-        header.addView(logo);
+        headerTop.addView(logo);
         LinearLayout titleBox = new LinearLayout(this);
         titleBox.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
         tlp.leftMargin = dp(12);
         titleBox.setLayoutParams(tlp);
-        titleBox.addView(text("FiberFix Teknisi", 21, Color.parseColor("#F5F2E8"), true));
-        titleBox.addView(text("WAN, akses remote, dan patch ONU FiberHome", 11, Color.parseColor("#CBD7DD"), false));
-        header.addView(titleBox);
+        TextView appTitle = text("FiberFix Teknisi", 21, Color.parseColor("#F5F2E8"), true);
+        appTitle.setSingleLine(true);
+        titleBox.addView(appTitle);
+        TextView appSub = text("WAN, akses remote, dan patch ONU", 11, Color.parseColor("#CBD7DD"), false);
+        appSub.setSingleLine(true);
+        titleBox.addView(appSub);
+        headerTop.addView(titleBox);
+        header.addView(headerTop);
         btnUpdate = makeButton("Cek Update", Color.parseColor("#223F52"), Color.parseColor("#F5F2E8"), Color.parseColor("#587182"));
-        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40));
+        ulp.topMargin = dp(12);
         btnUpdate.setLayoutParams(ulp);
-        btnUpdate.setMinimumHeight(dp(36));
-        btnUpdate.setTextSize(11);
-        btnUpdate.setPadding(dp(8), 0, dp(8), 0);
+        btnUpdate.setMinimumHeight(dp(40));
+        btnUpdate.setTextSize(12);
+        btnUpdate.setPadding(dp(12), 0, dp(12), 0);
         btnUpdate.setOnClickListener(v -> onUpdateButton());
         header.addView(btnUpdate);
         root.addView(header);
@@ -1047,13 +1056,31 @@ public class MainActivity extends Activity {
         ssidText.setPadding(dp(10), dp(8), dp(10), dp(8));
         ssidText.setBackground(rounded(Color.parseColor("#F8F5EC"), 10, C_LINE, 1));
         wifiCard.addView(ssidText);
+        LinearLayout ssidSelectRow = new LinearLayout(this);
+        ssidSelectRow.setOrientation(LinearLayout.HORIZONTAL);
+        ssidSelectRow.setGravity(Gravity.CENTER_VERTICAL);
+        ssidSelectRow.setBackground(rounded(Color.WHITE, 9, C_LINE, 1));
+        ssidSelectRow.setMinimumHeight(dp(48));
+        ssidSelectRow.setPadding(dp(6), dp(2), dp(12), dp(2));
+        LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        srlp.topMargin = dp(8);
+        ssidSelectRow.setLayoutParams(srlp);
         ssidSpinner = new Spinner(this);
-        ssidSpinner.setPadding(dp(4), dp(4), dp(4), dp(4));
+        ssidSpinner.setBackground(null);
+        ssidSpinner.setPadding(dp(6), dp(6), dp(6), dp(6));
+        LinearLayout.LayoutParams sslp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        ssidSpinner.setLayoutParams(sslp);
         ssidSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { applySsidSelection(position); }
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
-        wifiCard.addView(ssidSpinner);
+        TextView ssidArrow = text("▾", 17, C_MUTED, true);
+        ssidArrow.setGravity(Gravity.CENTER);
+        ssidArrow.setPadding(dp(10), 0, dp(4), 0);
+        ssidArrow.setOnClickListener(v -> ssidSpinner.performClick());
+        ssidSelectRow.addView(ssidSpinner);
+        ssidSelectRow.addView(ssidArrow);
+        wifiCard.addView(ssidSelectRow);
         ssidInput = labeled(wifiCard, "Nama SSID", false);
         ssidPass = labeled(wifiCard, "Password Wi-Fi (wajib diisi ulang)", true);
         btnSsid = makeButton("Set SSID", C_SURFACE, C_INK, C_LINE);
