@@ -16,6 +16,8 @@ const state = {
   lastUpdateLog: 0,
   connType: 'unknown',
   connIface: '',
+  wanModalMode: 'add',
+  wanModalIndex: null,
 };
 
 function connLabel(type) {
@@ -96,9 +98,10 @@ function setBusy(busy, label) {
   $('btnVerify').disabled = disableAll || !canOperate();
   $('btnRestart').disabled = disableAll || !canOperate();
   $('btnRollback').disabled = disableAll || !canOperate();
-  for (const id of ['btnInspect', 'btnAddWan', 'btnDeleteWan', 'btnRemote', 'btnSsid', 'btnField']) {
+  for (const id of ['btnInspect', 'btnAddWan', 'btnRemote', 'btnSsid', 'btnField']) {
     $(id).disabled = disableAll || !canOperate();
   }
+  if ($('btnTestWan')) $('btnTestWan').disabled = disableAll || !canOperate() || !state.selectedWan;
   if (busy) setStatus(label || 'Sedang bekerja…', 'busy');
 }
 
@@ -149,9 +152,10 @@ function updateActionButtons() {
   $('btnRestart').disabled = busy || !canOperate();
   $('btnRollback').disabled = busy || !canOperate();
   const op = !busy && canOperate();
-  for (const id of ['btnInspect', 'btnAddWan', 'btnDeleteWan', 'btnRemote', 'btnSsid', 'btnField']) {
+  for (const id of ['btnInspect', 'btnAddWan', 'btnRemote', 'btnSsid', 'btnField']) {
     $(id).disabled = !op;
   }
+  if ($('btnTestWan')) $('btnTestWan').disabled = !op || !state.selectedWan;
 }
 
 function renderDevice(device, profileId, profileName) {
@@ -286,13 +290,113 @@ async function runCheck() {
   }
 }
 
-function wanFields() {
+function wanModalFields() {
   return {
-    username: $('wanUser').value.trim(),
-    password: $('wanPass').value,
-    vlan: $('wanVlan').value.trim(),
-    priority: $('wanPri').value.trim() || '0',
+    username: $('wmUser').value.trim(),
+    password: $('wmPass').value,
+    vlan: $('wmVlan').value.trim(),
+    priority: $('wmPri').value.trim() || '0',
+    mtu: $('wmMtu').value.trim() || '1492',
+    nat: $('wmNat').checked,
   };
+}
+
+function openWanModal(mode, w) {
+  state.wanModalMode = mode;
+  state.wanModalIndex = w ? String(w.index) : null;
+  $('wanModalTitle').textContent = mode === 'edit' ? `Edit WAN — ${w.name || 'WAN ' + w.index}` : 'Tambah WAN PPPoE';
+  $('wanModalBody').textContent =
+    mode === 'edit'
+      ? 'Ubah username, password, VLAN, priority, MTU, atau NAT. Kosongkan password jika tidak ingin mengganti password PPPoE.'
+      : 'WAN baru memakai INTERNET / Route / PPPoE, NAT + DNS aktif, bind LAN 1–4 + SSID 1.';
+  $('wmUser').value = w ? w.username || '' : '';
+  $('wmPass').value = '';
+  $('wmPass').placeholder = mode === 'edit' ? 'Kosongkan = tidak diubah' : 'Password PPPoE';
+  $('wmVlan').value = w ? w.vlan || '' : '';
+  $('wmPri').value = w ? w.priority || '0' : '0';
+  $('wmMtu').value = w && w.mtu ? w.mtu : '1492';
+  $('wmNat').checked = w ? Boolean(w.nat) : true;
+  $('wanModalMsg').classList.add('hidden');
+  $('wanModal').classList.remove('hidden');
+  setTimeout(() => $('wmUser').focus(), 50);
+}
+
+function closeWanModal() {
+  $('wanModal').classList.add('hidden');
+}
+
+async function submitWanModal() {
+  if (state.busy) return;
+  const wan = wanModalFields();
+  if (!wan.username || !wan.vlan) {
+    showNote($('wanModalMsg'), 'Username dan VLAN wajib diisi.', 'bad');
+    return;
+  }
+  if (state.wanModalMode === 'add' && !wan.password) {
+    showNote($('wanModalMsg'), 'Password PPPoE wajib diisi untuk WAN baru.', 'bad');
+    return;
+  }
+  const mode = state.wanModalMode;
+  const index = state.wanModalIndex;
+  closeWanModal();
+  const res =
+    mode === 'edit'
+      ? await runService('Edit WAN', (args) => window.fiberfix.editWan({ ...args, index, wan }))
+      : await runService('Tambah WAN', (args) => window.fiberfix.addWan({ ...args, wan }));
+  if (res && res.ok && res.service) {
+    if (mode === 'add') {
+      const created = (res.service.wans || []).find((w) => String(w.vlan) === String(wan.vlan));
+      if (created) state.selectedWan = created.index;
+    }
+    renderService(res.service);
+  } else if (res && !res.ok) {
+    showNote($('checkMsg'), res.error || 'Gagal menyimpan WAN.', 'bad');
+  }
+}
+
+function wanDetailEntries(w) {
+  return [
+    ['Status', w.connected ? 'Terhubung' : w.linkState || 'Belum terhubung'],
+    ['PPPoE', w.ipModeName === 'PPPoE' ? (w.connected ? `Terhubung — IP ${w.ip}` : 'Belum dapat IP') : '—'],
+    ['IP Address', w.ip || '—'],
+    ['Netmask', w.mask || '—'],
+    ['Gateway', w.gateway || '—'],
+    ['DNS', w.dns || '—'],
+    ['Tipe', `${w.serviceName || '-'} · ${w.connectionName || '-'} · ${w.ipModeName || '-'}`],
+    ['VLAN / Priority', `${w.vlan || '-'} / ${w.priority || '-'}`],
+    ['Username PPPoE', w.username || '—'],
+    ['MTU', w.mtu || '—'],
+    ['NAT', w.nat ? 'Aktif' : 'Mati'],
+    ['Uptime', w.uptime || '—'],
+    ['Bind LAN', w.lanBind || '—'],
+    ['Bind SSID', w.ssidBind || '—'],
+  ];
+}
+
+function renderWanDetail(w) {
+  const detail = $('wanDetail');
+  if (!w) {
+    detail.classList.add('hidden');
+    return;
+  }
+  detail.classList.remove('hidden');
+  $('wanDetailTitle').textContent = `Detail WAN — ${w.name || 'WAN ' + w.index}`;
+  const chip = $('wanDetailChip');
+  if (w.connected) setChip(chip, `Up · ${w.ip}`, 'ok');
+  else setChip(chip, w.linkState || 'Belum terhubung', 'warn');
+  const grid = $('wanDetailGrid');
+  grid.innerHTML = '';
+  for (const [label, value] of wanDetailEntries(w)) {
+    const div = document.createElement('div');
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    div.append(dt, dd);
+    grid.appendChild(div);
+  }
+  $('wanTestResult').classList.add('hidden');
+  if ($('btnTestWan')) $('btnTestWan').disabled = state.busy || !state.checkOk || !w;
 }
 
 function fillSsidSelection() {
@@ -327,18 +431,6 @@ function renderSsidOptions(service) {
   }
 }
 
-function applyWanSelection(w) {
-  if (!w) return;
-  $('wanUser').value = w.username || '';
-  $('wanPass').value = '';
-  $('wanVlan').value = w.vlan || '';
-  $('wanPri').value = w.priority || '0';
-  const hint = $('wanHint');
-  if (hint) {
-    hint.textContent = `Form diisi dari ${w.name || 'WAN ' + w.index}. Password PPPoE tidak ditampilkan ONU, jadi dikosongkan. Untuk menambah WAN baru, ubah VLAN/priority lalu Tambah WAN.`;
-  }
-}
-
 function renderService(service) {
   state.service = service || null;
   const wanBox = $('wanSummary');
@@ -356,6 +448,7 @@ function renderService(service) {
     setChip(wanChip, 'Belum dicek', 'neutral');
     setChip(chip, 'Belum dicek', 'neutral');
     setChip(ssidChip, 'Belum dicek', 'neutral');
+    $('wanDetail').classList.add('hidden');
     return;
   }
   const s = service.summary || {};
@@ -382,10 +475,17 @@ function renderService(service) {
   if (ssids.length) setChip(ssidChip, 'Terbaca', 'ok');
   else setChip(ssidChip, 'Belum terbaca', 'neutral');
   renderSsidOptions(service);
-  for (const w of service.wans || []) {
+  const wans = service.wans || [];
+  if (!wans.some((w) => String(w.index) === String(state.selectedWan))) {
+    const preferred = (service.summary && service.summary.activeWan) || wans[0] || null;
+    state.selectedWan = preferred ? preferred.index : null;
+  }
+  for (const w of wans) {
+    const item = document.createElement('div');
+    item.className = 'wan-item' + (String(state.selectedWan) === String(w.index) ? ' selected' : '');
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'wan-row' + (state.selectedWan === w.index ? ' selected' : '');
+    btn.className = 'wan-row';
     const title = document.createElement('strong');
     title.textContent = `${w.name || 'WAN ' + w.index} · ${w.connected ? w.ip : w.linkState || 'down'}`;
     const sub = document.createElement('span');
@@ -393,11 +493,42 @@ function renderService(service) {
     btn.append(title, sub);
     btn.addEventListener('click', () => {
       state.selectedWan = w.index;
-      applyWanSelection(w);
       renderService(state.service);
     });
-    list.appendChild(btn);
+    const actions = document.createElement('div');
+    actions.className = 'wan-row-actions';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn ghost small';
+    editBtn.textContent = 'Edit';
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openWanModal('edit', w);
+    });
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn ghost small';
+    delBtn.textContent = 'Hapus';
+    delBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const ok = await askConfirm(
+        'Hapus WAN?',
+        `WAN ${w.name || 'index ' + w.index} (VLAN ${w.vlan || '-'}) akan dihapus. Internet pada VLAN itu terputus.`,
+        'Hapus'
+      );
+      if (!ok) return;
+      const res = await runService('Hapus WAN', (args) => window.fiberfix.deleteWan({ ...args, index: w.index }));
+      if (res && res.ok) {
+        state.selectedWan = null;
+        if (res.service) renderService(res.service);
+      }
+    });
+    actions.append(editBtn, delBtn);
+    item.append(btn, actions);
+    list.appendChild(item);
   }
+  const selected = wans.find((w) => String(w.index) === String(state.selectedWan)) || null;
+  renderWanDetail(selected);
 }
 
 async function runService(label, fn) {
@@ -418,6 +549,40 @@ async function runService(label, fn) {
     setStatus(`${label} gagal.`, 'fail');
     appendLog(`ERROR: ${e.message}`);
     showNote($('checkMsg'), e.message, 'bad');
+    return null;
+  } finally {
+    setBusy(false);
+    updateActionButtons();
+  }
+}
+
+async function runTestWan() {
+  if (state.busy || !canOperate()) return;
+  const wan = ((state.service && state.service.wans) || []).find(
+    (w) => String(w.index) === String(state.selectedWan)
+  );
+  if (!wan) return;
+  const resultBox = $('wanTestResult');
+  resultBox.classList.remove('hidden');
+  resultBox.textContent = `Menguji ping 8.8.8.8 lewat ${wan.name || 'WAN ' + wan.index}...`;
+  setBusy(true, 'Tes internet WAN…');
+  appendLog(`=== Tes Internet WAN ${wan.name || wan.index} ===`);
+  try {
+    const { host, adminPassword } = currentConnection();
+    const res = await window.fiberfix.testWan({ host, adminPassword, profileId: state.profileId, index: wan.index });
+    if (res && res.ok) {
+      resultBox.textContent = (res.ping && res.ping.output) || 'Ping berhasil.';
+      setStatus('Tes internet berhasil: WAN merespons ping 8.8.8.8.', 'ok');
+    } else {
+      resultBox.textContent = (res && res.ping && res.ping.output) || (res && res.error) || 'Tes internet gagal.';
+      setStatus('Tes internet gagal.', 'fail');
+      showNote($('checkMsg'), (res && res.error) || 'Tes internet gagal.', 'bad');
+    }
+    return res;
+  } catch (e) {
+    resultBox.textContent = `ERROR: ${e.message}`;
+    setStatus('Tes internet gagal.', 'fail');
+    appendLog(`ERROR: ${e.message}`);
     return null;
   } finally {
     setBusy(false);
@@ -689,23 +854,10 @@ async function init() {
   $('btnRollback').addEventListener('click', runRollback);
   $('ssidIndex').addEventListener('change', fillSsidSelection);
   $('btnInspect').addEventListener('click', () => runService('Cek WAN', (args) => window.fiberfix.inspect(args)));
-  $('btnAddWan').addEventListener('click', async () => {
-    const wan = wanFields();
-    const ok = await askConfirm('Tambah WAN PPPoE?', `VLAN ${wan.vlan || '-'} priority ${wan.priority}, user ${wan.username || '-'}. LAN 1–4 dan SSID 1 akan diikat ke WAN ini.`, 'Tambah');
-    if (!ok) return;
-    await runService('Tambah WAN', (args) => window.fiberfix.addWan({ ...args, wan }));
-  });
-  $('btnDeleteWan').addEventListener('click', async () => {
-    if (!state.selectedWan) {
-      showNote($('checkMsg'), 'Pilih WAN di daftar dulu.', 'bad');
-      return;
-    }
-    const ok = await askConfirm('Hapus WAN?', `WAN index ${state.selectedWan} akan dihapus. Internet pada VLAN itu terputus.`, 'Hapus');
-    if (!ok) return;
-    const index = state.selectedWan;
-    await runService('Hapus WAN', (args) => window.fiberfix.deleteWan({ ...args, index }));
-    state.selectedWan = null;
-  });
+  $('btnAddWan').addEventListener('click', () => openWanModal('add', null));
+  $('wanModalCancel').addEventListener('click', closeWanModal);
+  $('wanModalSave').addEventListener('click', submitWanModal);
+  $('btnTestWan').addEventListener('click', runTestWan);
   $('btnRemote').addEventListener('click', async () => {
     const ok = await askConfirm('Siapkan akses remote?', 'Default route diarahkan ke WAN PPPoE yang sedang dapat IP, lalu HTTPS dan remote control diaktifkan. Tidak me-reboot ONU.', 'Siapkan');
     if (!ok) return;
@@ -730,7 +882,6 @@ async function init() {
     await runService('Set SSID', (args) => window.fiberfix.ssid({ ...args, ssid, wifiPassword, ssidIndex }));
   });
   $('btnField').addEventListener('click', async () => {
-    const wan = wanFields();
     const ssid = $('ssidInput').value.trim();
     if (ssid && $('ssidPass').value.length < 8) {
       showNote($('checkMsg'), 'SSID diisi, tetapi password Wi-Fi belum 8–63 karakter.', 'bad');
@@ -738,14 +889,13 @@ async function init() {
     }
     const ok = await askConfirm(
       'Siapkan lalu pasang patch?',
-      'Jika PPPoE belum naik, WAN baru dibuat dari isian username/VLAN. Lalu route, HTTPS, dan remote control diaktifkan. ONU REBOOT saat patch dipasang, baru SSID diubah terakhir.' +
+      'Pastikan WAN PPPoE sudah ada dan dapat IP. Route, HTTPS, dan remote control diaktifkan. ONU REBOOT saat patch dipasang, baru SSID diubah terakhir.' +
         (await wifiWarning()),
       'Lanjutkan'
     );
     if (!ok) return;
     const res = await runService('Siapkan & Patch', (args) => window.fiberfix.field({
       ...args,
-      wan,
       ssid,
       wifiPassword: $('ssidPass').value,
       ssidIndex: Number($('ssidIndex').value || 1),
@@ -784,7 +934,9 @@ async function init() {
     if (state.modalResolve) state.modalResolve(true);
   });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.modalResolve) state.modalResolve(false);
+    if (e.key !== 'Escape') return;
+    if (state.modalResolve) state.modalResolve(false);
+    else if (!$('wanModal').classList.contains('hidden')) closeWanModal();
   });
 
   try {

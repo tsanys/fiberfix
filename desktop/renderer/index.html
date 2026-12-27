@@ -20,7 +20,7 @@
     </div>
     <div class="top-meta">
       <span id="profileBadge" class="chip chip-neutral">Profil: —</span>
-      <span id="versionBadge" class="version">v0.3.1</span>
+      <span id="versionBadge" class="version">v0.3.2</span>
       <button id="btnUpdate" type="button" class="btn ghost small update-btn" title="Cek update aplikasi">Cek Update</button>
     </div>
   </header>
@@ -83,18 +83,22 @@
       </div>
       <div id="wanSummary" class="service-summary">Belum dibaca. Klik Cek WAN setelah Cek Modem.</div>
       <div id="wanList" class="wan-list"></div>
-      <div class="form-grid">
-        <label class="field"><span>Username PPPoE</span><input id="wanUser" type="text" spellcheck="false" autocomplete="off" /></label>
-        <label class="field"><span>Password PPPoE</span><input id="wanPass" type="password" spellcheck="false" autocomplete="off" placeholder="Tidak ditampilkan ONU" /></label>
-        <label class="field"><span>VLAN</span><input id="wanVlan" type="number" min="1" max="4094" inputmode="numeric" /></label>
-        <label class="field"><span>Priority</span><input id="wanPri" type="number" min="0" max="7" value="0" inputmode="numeric" /></label>
-      </div>
       <div class="service-actions">
         <button id="btnInspect" type="button" class="btn primary" disabled>Cek WAN</button>
         <button id="btnAddWan" type="button" class="btn ghost" disabled>Tambah WAN</button>
-        <button id="btnDeleteWan" type="button" class="btn ghost" disabled>Hapus WAN</button>
       </div>
-      <p id="wanHint" class="hint">Input cepat: username, password, VLAN, priority. WAN baru memakai INTERNET / Route / PPPoE, NAT + DNS aktif, MTU 1492, bind LAN 1–4 + SSID 1. Klik WAN untuk mengisi form.</p>
+      <div id="wanDetail" class="wan-detail hidden">
+        <div class="wan-detail-head">
+          <h3 id="wanDetailTitle">Detail WAN</h3>
+          <span id="wanDetailChip" class="chip chip-neutral">—</span>
+        </div>
+        <dl id="wanDetailGrid" class="info-grid"></dl>
+        <div class="service-actions">
+          <button id="btnTestWan" type="button" class="btn primary" disabled>Tes Internet (ping 8.8.8.8)</button>
+        </div>
+        <pre id="wanTestResult" class="wan-test-result hidden"></pre>
+      </div>
+      <p id="wanHint" class="hint">Klik WAN untuk melihat detail IP, netmask, gateway, dan DNS. Tombol Edit/Hapus ada di tiap WAN. WAN baru memakai INTERNET / Route / PPPoE, NAT + DNS aktif, bind LAN 1–4 + SSID 1.</p>
     </section>
 
     <section class="card service-card" aria-labelledby="remoteTitle">
@@ -200,6 +204,26 @@
       <div class="modal-actions">
         <button id="modalCancel" type="button" class="btn ghost">Batal</button>
         <button id="modalOk" type="button" class="btn primary">Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="wanModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wanModalTitle">
+    <div class="modal-card wan-modal-card">
+      <h3 id="wanModalTitle">Tambah WAN</h3>
+      <p id="wanModalBody" class="sub"></p>
+      <div class="form-grid wan-modal-grid">
+        <label class="field"><span>Username PPPoE</span><input id="wmUser" type="text" spellcheck="false" autocomplete="off" /></label>
+        <label class="field"><span>Password PPPoE</span><input id="wmPass" type="password" spellcheck="false" autocomplete="off" /></label>
+        <label class="field"><span>VLAN (1–4094)</span><input id="wmVlan" type="number" min="1" max="4094" inputmode="numeric" /></label>
+        <label class="field"><span>Priority (0–7)</span><input id="wmPri" type="number" min="0" max="7" value="0" inputmode="numeric" /></label>
+        <label class="field"><span>MTU (1280–1500)</span><input id="wmMtu" type="number" min="1280" max="1500" value="1492" inputmode="numeric" /></label>
+        <label class="field checkbox-field"><span>NAT</span><input id="wmNat" type="checkbox" checked /></label>
+      </div>
+      <div id="wanModalMsg" class="inline-note bad hidden"></div>
+      <div class="modal-actions">
+        <button id="wanModalCancel" type="button" class="btn ghost">Batal</button>
+        <button id="wanModalSave" type="button" class="btn primary">Simpan WAN</button>
       </div>
     </div>
   </div>

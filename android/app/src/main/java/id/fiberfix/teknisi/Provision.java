@@ -28,10 +28,18 @@ public class Provision {
         public String mask = "";
         public String gateway = "";
         public String dns = "";
+        public String uptime = "";
+        public String mtu = "";
+        public String lanBind = "";
+        public String ssidBind = "";
+        public String passwordMasked = "";
+        public List<String> lanBoxes = new ArrayList<>();
+        public List<String> ssidBoxes = new ArrayList<>();
         public boolean connected;
         public boolean nat;
         public int serviceType = -1;
         public int connectionType = -1;
+        public int ipMode = -1;
     }
 
     public static class Wifi {
@@ -68,6 +76,8 @@ public class Provision {
         public boolean verifyDeferred;
         public Snapshot service;
         public FiberFixEngine.OperationResult patch;
+        public String pingOutput = "";
+        public boolean pingOk;
     }
 
     private static String decode(String s) {
@@ -180,6 +190,10 @@ public class Provision {
         try { size = Integer.parseInt(jsAssign(wanHtml, "wan_size")); } catch (Exception ignored) {}
         List<String> indexes = splitPipe(jsAssign(wanHtml, "wan_Index"));
         List<String> users = splitPipe(jsAssign(wanHtml, "wan_pp_n"));
+        List<String> pwds = splitPipe(jsAssign(wanHtml, "wan_pp_p"));
+        List<String> mtus = splitPipe(jsAssign(wanHtml, "MTUArrayDate"));
+        List<String> fe = splitPipe(jsAssign(wanHtml, "feData"));
+        List<String> ssid = splitPipe(jsAssign(wanHtml, "ssidData"));
         List<String> vids = splitPipe(jsAssign(wanHtml, "wanVIDDate"));
         List<String> pris = splitPipe(jsAssign(wanHtml, "wanPriorityDate"));
         List<String> types = splitPipe(jsAssign(wanHtml, "wanTypeDate"));
@@ -198,6 +212,7 @@ public class Provision {
             stateRows.add(cells.toArray(new String[0]));
         }
         List<String> gws = splitPipe(jsAssign(stateHtml, "wan_gateway_bufftemp"));
+        List<String> uptimes = splitPipe(jsAssign(stateHtml, "uptime_buff"));
         List<Wan> wans = new ArrayList<>();
         for (int i = 0; i < size; i++) {
             Wan w = new Wan();
@@ -210,9 +225,16 @@ public class Provision {
             w.serviceName = serviceName(mode);
             w.connectionName = conn == 0 ? "Bridge" : conn == 1 ? "Route" : "";
             w.ipModeName = ipMode == 2 ? "PPPoE" : ipMode == 1 ? "Static" : ipMode == 0 ? "DHCP" : "";
+            w.ipMode = ipMode;
             w.vlan = i < vids.size() ? vids.get(i) : "";
             w.priority = i < pris.size() ? pris.get(i) : "";
             w.username = i < users.size() ? users.get(i) : "";
+            w.passwordMasked = i < pwds.size() ? pwds.get(i) : "";
+            w.mtu = i < mtus.size() ? mtus.get(i) : "";
+            w.lanBind = i < fe.size() ? fe.get(i) : "";
+            w.ssidBind = i < ssid.size() ? ssid.get(i) : "";
+            for (String b : w.lanBind.split(",")) if (!b.trim().isEmpty() && !"0".equals(b.trim())) w.lanBoxes.add(b.trim());
+            for (String b : w.ssidBind.split(",")) if (!b.trim().isEmpty() && !"0".equals(b.trim())) w.ssidBoxes.add(b.trim());
             w.nat = i < nats.size() && "1".equals(nats.get(i));
             w.name = names.containsKey(w.index) ? names.get(w.index) : "";
             w.routeName = w.name.replaceFirst("^\\d+_", "");
@@ -224,6 +246,7 @@ public class Provision {
                 w.dns = st.length > 6 ? st[6] : "";
             }
             w.gateway = i < gws.size() ? gws.get(i) : "";
+            w.uptime = i < uptimes.size() ? uptimes.get(i) : "";
             w.connected = w.linkState.toLowerCase(Locale.ROOT).contains("up") && isIpv4(w.ip);
             wans.add(w);
         }
@@ -252,22 +275,29 @@ public class Provision {
     }
 
     public static void validateWan(String user, String pass, String vlan, String priority) {
+        validateWanFields(user, pass, vlan, priority, "1492", true, false);
+    }
+
+    public static void validateWanFields(String user, String pass, String vlan, String priority, String mtu, boolean nat, boolean editing) {
         if (user == null || user.trim().isEmpty()) throw new IllegalArgumentException("Username PPPoE wajib diisi.");
         if (user.trim().length() > 64) throw new IllegalArgumentException("Username PPPoE terlalu panjang (maks 64).");
-        if (pass == null || pass.isEmpty()) throw new IllegalArgumentException("Password PPPoE wajib diisi.");
-        if (pass.length() > 64) throw new IllegalArgumentException("Password PPPoE terlalu panjang (maks 64).");
+        if (!editing && (pass == null || pass.isEmpty())) throw new IllegalArgumentException("Password PPPoE wajib diisi.");
+        if (pass != null && pass.length() > 64) throw new IllegalArgumentException("Password PPPoE terlalu panjang (maks 64).");
         int v = parseInt(vlan, -1);
         int p = parseInt(priority, -1);
         if (v < 1 || v > 4094) throw new IllegalArgumentException("VLAN harus angka 1–4094.");
         if (p < 0 || p > 7) throw new IllegalArgumentException("Priority harus angka 0–7.");
+        int m = mtu == null || mtu.trim().isEmpty() ? 1492 : parseInt(mtu.trim(), -1);
+        if (m < 1280 || m > 1500) throw new IllegalArgumentException("MTU harus angka 1280–1500.");
     }
 
-    private static void assertNoDuplicate(List<Wan> wans, String vlan) {
+    private static void assertNoDuplicate(List<Wan> wans, String vlan, String excludeIndex) {
         for (Wan w : wans) {
-            if (vlan.equals(w.vlan)) {
+            if (vlan.equals(w.vlan) && (excludeIndex == null || !excludeIndex.equals(w.index))) {
                 throw new IllegalArgumentException("VLAN " + vlan + " sudah dipakai WAN " + (w.name.isEmpty() ? w.index : w.name) + ".");
             }
         }
+        if (excludeIndex != null) return;
         int routes = 0;
         for (Wan w : wans) if (w.connectionType == 1) routes++;
         if (routes >= 4) throw new IllegalArgumentException("ONU sudah punya 4 WAN route. Hapus salah satu sebelum menambah.");
@@ -275,8 +305,13 @@ public class Provision {
     }
 
     public static void addWan(FiberFixEngine.WebClient web, Snapshot snap, String user, String pass, String vlan, String priority) throws IOException {
-        validateWan(user, pass, vlan, priority);
-        assertNoDuplicate(snap.wans, vlan.trim());
+        addWan(web, snap, user, pass, vlan, priority, "1492", true);
+    }
+
+    public static void addWan(FiberFixEngine.WebClient web, Snapshot snap, String user, String pass, String vlan, String priority, String mtu, boolean nat) throws IOException {
+        validateWanFields(user, pass, vlan, priority, mtu, nat, false);
+        assertNoDuplicate(snap.wans, vlan.trim(), null);
+        int m = mtu == null || mtu.trim().isEmpty() ? 1492 : parseInt(mtu.trim(), 1492);
         StringBuilder body = new StringBuilder();
         add(body, "wan_enable", "1");
         add(body, "vlan_enable", "1");
@@ -285,9 +320,9 @@ public class Provision {
         add(body, "vlan_mode", "1");
         add(body, "wan_vid", vlan.trim());
         add(body, "wan_priority", priority.trim());
-        add(body, "nat_enable", "1");
+        add(body, "nat_enable", nat ? "1" : "0");
         add(body, "dns_enable", "1");
-        add(body, "wan_mtu", "1492");
+        add(body, "wan_mtu", String.valueOf(m));
         add(body, "wan_feBox", "1");
         add(body, "wan_feBox", "2");
         add(body, "wan_feBox", "4");
@@ -303,6 +338,41 @@ public class Provision {
         add(body, "csrftoken", snap.token);
         FiberFixEngine.Resp res = postGoform(web, "/goform/WanTr069Cfg", body.toString(), "http://" + web.host + "/internet/wan_new.asp");
         if (res.status >= 400) throw new FiberFixEngine.FiberException("ONU menolak penambahan WAN (HTTP " + res.status + ").");
+    }
+
+    public static void updateWan(FiberFixEngine.WebClient web, Snapshot snap, Wan target, String user, String pass, String vlan, String priority, String mtu, boolean nat) throws IOException {
+        if (target == null) throw new IllegalArgumentException("WAN yang akan diedit tidak ditemukan.");
+        if (target.connectionType != 1 || target.ipMode != 2) throw new IllegalArgumentException("Dialog edit hanya untuk WAN Route PPPoE.");
+        validateWanFields(user, pass, vlan, priority, mtu, nat, true);
+        String pwd = pass == null || pass.isEmpty() ? target.passwordMasked : pass;
+        if (pwd == null || pwd.isEmpty()) throw new IllegalArgumentException("Password PPPoE lama tidak tersedia. Isi password baru.");
+        assertNoDuplicate(snap.wans, vlan.trim(), target.index);
+        int m = mtu == null || mtu.trim().isEmpty() ? 1492 : parseInt(mtu.trim(), 1492);
+        StringBuilder body = new StringBuilder();
+        add(body, "wan_enable", "1");
+        add(body, "vlan_enable", "1");
+        add(body, "wan_connectionmode", String.valueOf(target.serviceType < 0 ? 1 : target.serviceType));
+        add(body, "wan_connectionType", "1");
+        add(body, "vlan_mode", "1");
+        add(body, "wan_vid", vlan.trim());
+        add(body, "wan_priority", priority.trim());
+        add(body, "nat_enable", nat ? "1" : "0");
+        add(body, "dns_enable", "1");
+        add(body, "wan_mtu", String.valueOf(m));
+        add(body, "ipv6_enable", "1");
+        add(body, "ipModel", "2");
+        add(body, "pppoeUser", user.trim());
+        add(body, "pppoePass", pwd);
+        add(body, "pppoeOPMode", "0");
+        add(body, "pppoeRetryPeriod", "20");
+        add(body, "fw_curIndex", target.index);
+        List<String> lanBoxes = target.lanBoxes.isEmpty() ? java.util.Arrays.asList("1", "2", "4", "8") : target.lanBoxes;
+        List<String> ssidBoxes = target.ssidBoxes.isEmpty() ? java.util.Arrays.asList("1") : target.ssidBoxes;
+        for (String b : lanBoxes) add(body, "wan_feBox", b);
+        for (String b : ssidBoxes) add(body, "wan_ssidBox", b);
+        add(body, "csrftoken", snap.token);
+        FiberFixEngine.Resp res = postGoform(web, "/goform/WanTr069Cfg", body.toString(), "http://" + web.host + "/internet/wan_new.asp");
+        if (res.status >= 400) throw new FiberFixEngine.FiberException("ONU menolak perubahan WAN (HTTP " + res.status + ").");
     }
 
     public static void deleteWan(FiberFixEngine.WebClient web, Snapshot snap, String index) throws IOException {
@@ -431,20 +501,139 @@ public class Provision {
     }
 
     public static Result add(String host, String password, FiberFixEngine.Profile profile, String user, String pass, String vlan, String pri, FiberFixEngine.Logger log) {
+        return add(host, password, profile, user, pass, vlan, pri, "1492", true, log);
+    }
+
+    public static Result add(String host, String password, FiberFixEngine.Profile profile, String user, String pass, String vlan, String pri, String mtu, boolean nat, FiberFixEngine.Logger log) {
         Result r = new Result();
         FiberFixEngine.WebClient web = new FiberFixEngine.WebClient(host);
         try {
-            validateWan(user, pass, vlan, pri);
+            validateWanFields(user, pass, vlan, pri, mtu, nat, false);
             web.login(profile.loginUser, password);
             Snapshot snap = read(web);
             if (log != null) log.log("Menambah WAN INTERNET route PPPoE VLAN " + vlan.trim() + " priority " + pri.trim() + ".");
-            addWan(web, snap, user, pass, vlan, pri);
+            addWan(web, snap, user, pass, vlan, pri, mtu, nat);
             if (log != null) log.log("Perintah tambah WAN terkirim. Menunggu PPPoE...");
             r.service = waitInternet(web, log);
             r.ok = true;
         } catch (Exception e) {
             r.error = e.getMessage();
             if (log != null) log.log("ERROR: " + e.getMessage());
+        } finally {
+            web.logout();
+        }
+        return r;
+    }
+
+    public static Result edit(String host, String password, FiberFixEngine.Profile profile, String index, String user, String pass, String vlan, String pri, String mtu, boolean nat, FiberFixEngine.Logger log) {
+        Result r = new Result();
+        FiberFixEngine.WebClient web = new FiberFixEngine.WebClient(host);
+        try {
+            if (index == null || index.isEmpty()) throw new IllegalArgumentException("WAN yang akan diedit tidak dipilih.");
+            validateWanFields(user, pass, vlan, pri, mtu, nat, true);
+            web.login(profile.loginUser, password);
+            Snapshot snap = read(web);
+            Wan target = null;
+            for (Wan w : snap.wans) if (index.equals(w.index)) target = w;
+            if (target == null) throw new IllegalArgumentException("WAN index " + index + " tidak ditemukan.");
+            if (log != null) log.log("Mengubah WAN " + (target.name.isEmpty() ? target.index : target.name) + ": VLAN " + vlan.trim() + ", priority " + pri.trim() + ", MTU " + mtu.trim() + ".");
+            updateWan(web, snap, target, user, pass, vlan, pri, mtu, nat);
+            if (log != null) log.log("Perubahan WAN tersimpan. Menunggu PPPoE tersambung kembali...");
+            try { Thread.sleep(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            long started = System.currentTimeMillis();
+            r.service = read(web);
+            while (!r.service.pppoeUp && System.currentTimeMillis() - started < 45000) {
+                if (log != null) log.log("PPPoE belum dapat IP. Menunggu...");
+                try { Thread.sleep(4000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); break; }
+                r.service = read(web);
+            }
+            Wan updated = null;
+            for (Wan w : r.service.wans) if (index.equals(w.index)) updated = w;
+            if (updated == null) throw new FiberFixEngine.FiberException("WAN tidak ditemukan setelah perubahan disimpan.");
+            if (!user.trim().equals(updated.username) || !vlan.trim().equals(updated.vlan)) {
+                throw new FiberFixEngine.FiberException("Perubahan WAN belum terlihat di ONU. Periksa kembali daftar WAN.");
+            }
+            r.ok = true;
+            if (log != null) {
+                log.log(updated.connected ? "WAN tersimpan dan PPPoE terhubung, IP " + updated.ip + "." : "WAN tersimpan, tetapi PPPoE belum terhubung.");
+            }
+        } catch (Exception e) {
+            r.error = e.getMessage();
+            if (log != null) log.log("ERROR: " + e.getMessage());
+        } finally {
+            web.logout();
+        }
+        return r;
+    }
+
+    public static String pingWan(FiberFixEngine.WebClient web, Wan wan, String pingHost, int times) throws IOException {
+        String wanValue = wan.routeName != null && !wan.routeName.isEmpty() ? wan.routeName : wan.name;
+        if (wanValue == null || wanValue.isEmpty()) throw new IllegalArgumentException("Nama WAN untuk tes ping tidak ditemukan.");
+        StringBuilder output = new StringBuilder();
+        for (int n = 1; n <= 12; n++) {
+            String path = "/goform/ping_diagnosis?ping_ip=" + enc(pingHost) + "&ping_times=" + times
+                    + "&ping_wan=" + enc(wanValue) + "&requestNum=" + n + "&diagtype=1&r=" + Math.random();
+            Map<String, String> h = new LinkedHashMap<>();
+            h.put("Referer", "http://" + web.host + "/application/ping_diagnosis_new.asp");
+            FiberFixEngine.Resp res = web.request("GET", path, null, h, 12000);
+            String text = decode(res.body == null ? "" : res.body);
+            String[] parts = text.split("\\|", -1);
+            String state = parts.length > 0 ? parts[0].trim() : "";
+            if (parts.length > 1 && !parts[1].isEmpty()) output.append(parts[1]);
+            if ("2".equals(state) || "0".equals(state)) return output.toString().trim();
+            if (!"1".equals(state)) return text.trim();
+            try { Thread.sleep(700); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+        }
+        return output.toString().trim();
+    }
+
+    public static Result testWan(String host, String password, FiberFixEngine.Profile profile, String index, FiberFixEngine.Logger log) {
+        Result r = new Result();
+        FiberFixEngine.WebClient web = new FiberFixEngine.WebClient(host);
+        try {
+            web.login(profile.loginUser, password);
+            Snapshot snap = read(web);
+            Wan target = null;
+            if (index != null && !index.isEmpty()) {
+                for (Wan w : snap.wans) if (index.equals(w.index)) target = w;
+            }
+            if (target == null) {
+                for (Wan w : snap.wans) {
+                    if (w.connected && w.connectionType == 1 && (w.serviceType == 1 || w.serviceType == 2 || w.serviceType == 5 || w.serviceType == 17)) { target = w; break; }
+                }
+            }
+            if (target == null) throw new FiberFixEngine.FiberException("Tidak ada WAN INTERNET yang bisa dites.");
+            if (!target.connected) throw new FiberFixEngine.FiberException("WAN " + (target.name.isEmpty() ? target.index : target.name) + " belum terhubung / belum dapat IP PPPoE.");
+            r.service = snap;
+            if (log != null) {
+                log.log("WAN " + (target.name.isEmpty() ? target.index : target.name) + " terhubung, IP " + target.ip + ". Tes ping 8.8.8.8 lewat WAN...");
+                log.progress("ping", "running", "Ping 8.8.8.8 via " + (target.name.isEmpty() ? target.index : target.name));
+            }
+            String out = pingWan(web, target, "8.8.8.8", 3);
+            r.pingOutput = out;
+            String low = out.toLowerCase(Locale.ROOT);
+            boolean ok = (low.contains("ttl=") || low.contains("bytes from") || low.contains("icmp_seq"))
+                    && !low.contains("100% packet loss") && !low.contains("unreachable") && !low.contains("timeout");
+            r.pingOk = ok;
+            r.ok = ok;
+            if (ok) {
+                if (log != null) {
+                    log.log("Tes internet berhasil: 8.8.8.8 merespons lewat WAN.");
+                    log.progress("ping", "ok", "Internet terhubung");
+                }
+            } else {
+                r.error = "Ping 8.8.8.8 lewat WAN tidak mendapat balasan.";
+                if (log != null) {
+                    log.log("Tes internet gagal. Output: " + (out.isEmpty() ? "-" : out));
+                    log.progress("ping", "fail", "Ping gagal");
+                }
+            }
+        } catch (Exception e) {
+            r.error = e.getMessage();
+            if (log != null) {
+                log.log("ERROR: " + e.getMessage());
+                log.progress("ping", "fail", e.getMessage() == null ? "Ping gagal" : e.getMessage());
+            }
         } finally {
             web.logout();
         }

@@ -391,7 +391,22 @@ public class FiberFixEngine {
         final Map<String, String> cookies = new LinkedHashMap<>();
         boolean loggedIn = false;
 
-        public WebClient(String host) { this(host, 80); }
+        public WebClient(String host) {
+            String h = host == null ? "" : host.trim();
+            int p = 80;
+            int idx = h.lastIndexOf(':');
+            if (idx > 0 && h.indexOf(':') == idx) {
+                try {
+                    int v = Integer.parseInt(h.substring(idx + 1));
+                    if (v > 0 && v < 65536) {
+                        p = v;
+                        h = h.substring(0, idx);
+                    }
+                } catch (Exception ignored) {}
+            }
+            this.host = h;
+            this.port = p;
+        }
         public WebClient(String host, int port) { this.host = host; this.port = port; }
 
         String cookieHeader() {

@@ -24,6 +24,7 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -64,16 +65,18 @@ public class MainActivity extends Activity {
 
     private EditText hostInput;
     private EditText passInput;
-    private EditText wanUser, wanPass, wanVlan, wanPri, ssidInput, ssidPass;
+    private EditText ssidInput, ssidPass;
     private Button btnDefault, btnCheck, btnInstall, btnVerify, btnRestart, btnRollback;
-    private Button btnInspect, btnAddWan, btnDeleteWan, btnRemote, btnSsid, btnField, btnUpdate;
+    private Button btnInspect, btnAddWan, btnRemote, btnSsid, btnField, btnUpdate, btnTestWan;
     private Updater.UpdateInfo updateInfo;
     private boolean updating = false;
     private String pendingApkPath;
     private long lastUpdateLog = 0;
-    private TextView serviceText, remoteText, ssidText;
-    private Spinner wanSpinner, ssidSpinner;
+    private TextView serviceText, remoteText, ssidText, wanDetailText, wanDetailTitle, wanTestResult;
+    private LinearLayout wanListContainer;
+    private Spinner ssidSpinner;
     private Provision.Snapshot lastSnapshot;
+    private List<Provision.Wan> shownWans = new ArrayList<>();
     private String selectedWan;
     private int selectedSsid = 1;
     private boolean populating;
@@ -172,12 +175,6 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append("WAN internet: ").append(s.wans.isEmpty() ? "belum ada" : "ada").append('\n');
         sb.append("PPPoE: ").append(s.pppoeUp && s.active != null ? "terhubung " + s.active.ip : "belum dapat IP");
-        for (Provision.Wan w : s.wans) {
-            sb.append('\n').append(w.name.isEmpty() ? ("WAN " + w.index) : w.name)
-                    .append(" · ").append(w.serviceName).append(' ').append(w.ipModeName)
-                    .append(" VLAN ").append(w.vlan).append('/').append(w.priority)
-                    .append(w.connected ? " · " + w.ip : " · belum terhubung");
-        }
         serviceText.setText(sb.toString());
 
         StringBuilder rb = new StringBuilder();
@@ -200,26 +197,16 @@ public class MainActivity extends Activity {
         ssidText.setText(wb.toString());
 
         lastSnapshot = s;
-        populating = true;
-        if (wanSpinner != null) {
-            List<String> labels = new ArrayList<>();
-            for (Provision.Wan w : s.wans) {
-                labels.add((w.name.isEmpty() ? "WAN " + w.index : w.name) + (w.connected ? " · " + w.ip : " · belum terhubung"));
-            }
-            ArrayAdapter<String> wa = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
-            wa.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            wanSpinner.setAdapter(wa);
-            if (!s.wans.isEmpty()) {
-                selectedWan = s.wans.get(0).index;
-                wanSpinner.setSelection(0);
-                applyWanSelection(0);
-            } else {
-                selectedWan = null;
-                wanUser.setText("");
-                wanPass.setText("");
-                wanVlan.setText("");
-            }
+        shownWans = new ArrayList<>(s.wans);
+        Provision.Wan current = null;
+        for (Provision.Wan w : shownWans) if (selectedWan != null && selectedWan.equals(w.index)) current = w;
+        if (current == null && !shownWans.isEmpty()) {
+            current = s.active != null ? s.active : shownWans.get(0);
+            selectedWan = current.index;
         }
+        if (shownWans.isEmpty()) selectedWan = null;
+        renderWanList();
+        populating = true;
         if (ssidSpinner != null) {
             List<String> labels = new ArrayList<>();
             for (int i = 1; i <= s.wifiMax; i++) {
@@ -235,19 +222,190 @@ public class MainActivity extends Activity {
             applySsidSelection(selectedSsid - 1);
         }
         populating = false;
-        if (wanSpinner != null && wanSpinner.getSelectedItemPosition() >= 0) applyWanSelection(wanSpinner.getSelectedItemPosition());
         if (ssidSpinner != null && ssidSpinner.getSelectedItemPosition() >= 0) applySsidSelection(ssidSpinner.getSelectedItemPosition());
     }
 
-    private void applyWanSelection(int pos) {
-        if (populating || lastSnapshot == null || pos < 0 || pos >= lastSnapshot.wans.size()) return;
-        Provision.Wan w = lastSnapshot.wans.get(pos);
-        selectedWan = w.index;
-        wanUser.setText(w.username == null ? "" : w.username);
-        wanPass.setText("");
-        wanVlan.setText(w.vlan == null ? "" : w.vlan);
-        wanPri.setText(w.priority == null || w.priority.isEmpty() ? "0" : w.priority);
-        statusText.setText("Form WAN diisi dari " + (w.name.isEmpty() ? "WAN " + w.index : w.name) + ". Password tidak ditampilkan ONU.");
+    private void renderWanList() {
+        if (wanListContainer == null) return;
+        wanListContainer.removeAllViews();
+        for (Provision.Wan w : shownWans) {
+            boolean selected = selectedWan != null && selectedWan.equals(w.index);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(dp(10), dp(10), dp(10), dp(10));
+            item.setBackground(rounded(selected ? Color.parseColor("#F3FAF7") : C_SURFACE, 10,
+                    selected ? C_TEAL : C_LINE, selected ? 2 : 1));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            ilp.bottomMargin = dp(8);
+            item.setLayoutParams(ilp);
+            TextView title = text((w.name.isEmpty() ? "WAN " + w.index : w.name) + " · " + (w.connected ? w.ip : (w.linkState.isEmpty() ? "belum terhubung" : w.linkState)), 14, C_INK, true);
+            item.addView(title);
+            TextView sub = text(w.serviceName + " " + w.connectionName + " " + w.ipModeName + " · VLAN " + w.vlan + "/" + w.priority + (w.username.isEmpty() ? "" : " · " + w.username), 11, C_MUTED, false);
+            sub.setPadding(0, dp(2), 0, dp(6));
+            item.addView(sub);
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button edit = makeSmallButton("Edit");
+            edit.setBackground(rounded(C_SURFACE, 8, C_LINE, 1));
+            edit.setTextColor(C_INK);
+            Button del = makeSmallButton("Hapus");
+            del.setBackground(rounded(C_SURFACE, 8, Color.parseColor("#D8B5B5"), 1));
+            del.setTextColor(C_RED);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(78), dp(38));
+            blp.rightMargin = dp(8);
+            edit.setLayoutParams(blp);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(78), dp(38));
+            del.setLayoutParams(dlp);
+            edit.setOnClickListener(v -> openWanDialog(w));
+            del.setOnClickListener(v -> confirmThenRun("Hapus WAN?", "WAN " + (w.name.isEmpty() ? "index " + w.index : w.name) + " (VLAN " + w.vlan + ") akan dihapus. Internet pada VLAN itu terputus.", "Hapus", () -> {
+                selectedWan = null;
+                runProvision("Hapus WAN", () -> Provision.delete(host(), passInput.getText().toString(), profile, w.index, makeLogger()));
+            }));
+            actions.addView(edit);
+            actions.addView(del);
+            item.addView(actions);
+            final Provision.Wan clickWan = w;
+            item.setOnClickListener(v -> {
+                selectedWan = clickWan.index;
+                renderWanList();
+                showWanDetail(clickWan);
+                statusText.setText("Detail WAN " + (clickWan.name.isEmpty() ? clickWan.index : clickWan.name) + " ditampilkan.");
+            });
+            wanListContainer.addView(item);
+        }
+        Provision.Wan current = null;
+        for (Provision.Wan w : shownWans) if (selectedWan != null && selectedWan.equals(w.index)) current = w;
+        showWanDetail(current);
+    }
+
+    private void showWanDetail(Provision.Wan w) {
+        if (wanDetailTitle == null) return;
+        if (w == null) {
+            wanDetailTitle.setVisibility(View.GONE);
+            wanDetailText.setVisibility(View.GONE);
+            btnTestWan.setVisibility(View.GONE);
+            wanTestResult.setVisibility(View.GONE);
+            return;
+        }
+        wanDetailTitle.setVisibility(View.VISIBLE);
+        wanDetailTitle.setText("Detail WAN — " + (w.name.isEmpty() ? "WAN " + w.index : w.name));
+        StringBuilder d = new StringBuilder();
+        d.append("Status: ").append(w.connected ? "Terhubung" : (w.linkState.isEmpty() ? "Belum terhubung" : w.linkState)).append('\n');
+        d.append("PPPoE: ").append("PPPoE".equals(w.ipModeName) ? (w.connected ? "Terhubung — IP " + w.ip : "Belum dapat IP") : "—").append('\n');
+        d.append("IP Address: ").append(w.ip == null || w.ip.isEmpty() ? "—" : w.ip).append('\n');
+        d.append("Netmask: ").append(w.mask == null || w.mask.isEmpty() ? "—" : w.mask).append('\n');
+        d.append("Gateway: ").append(w.gateway == null || w.gateway.isEmpty() ? "—" : w.gateway).append('\n');
+        d.append("DNS: ").append(w.dns == null || w.dns.isEmpty() ? "—" : w.dns).append('\n');
+        d.append("Tipe: ").append(w.serviceName).append(" · ").append(w.connectionName).append(" · ").append(w.ipModeName).append('\n');
+        d.append("VLAN / Priority: ").append(w.vlan).append(" / ").append(w.priority).append('\n');
+        d.append("Username PPPoE: ").append(w.username.isEmpty() ? "—" : w.username).append('\n');
+        d.append("MTU: ").append(w.mtu.isEmpty() ? "—" : w.mtu).append('\n');
+        d.append("NAT: ").append(w.nat ? "Aktif" : "Mati").append('\n');
+        d.append("Uptime: ").append(w.uptime.isEmpty() ? "—" : w.uptime).append('\n');
+        d.append("Bind LAN: ").append(w.lanBind.isEmpty() ? "—" : w.lanBind).append('\n');
+        d.append("Bind SSID: ").append(w.ssidBind.isEmpty() ? "—" : w.ssidBind);
+        wanDetailText.setText(d.toString());
+        wanDetailText.setVisibility(View.VISIBLE);
+        btnTestWan.setVisibility(View.VISIBLE);
+        btnTestWan.setEnabled(!busy);
+        wanTestResult.setVisibility(View.GONE);
+    }
+
+    private void openWanDialog(Provision.Wan existing) {
+        if (busy || !checkOk) return;
+        final boolean editing = existing != null;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(10), dp(18), dp(4));
+        EditText user = labeled(box, "Username PPPoE", false);
+        EditText pass = labeled(box, "Password PPPoE" + (editing ? " (kosongkan = tidak diubah)" : ""), true);
+        EditText vlan = labeled(box, "VLAN (1–4094)", false);
+        vlan.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText pri = labeled(box, "Priority (0–7)", false);
+        pri.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText mtu = labeled(box, "MTU (1280–1500)", false);
+        mtu.setInputType(InputType.TYPE_CLASS_NUMBER);
+        CheckBox nat = new CheckBox(this);
+        nat.setText("NAT aktif");
+        nat.setTextColor(C_INK);
+        nat.setChecked(editing ? existing.nat : true);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        nlp.topMargin = dp(8);
+        nat.setLayoutParams(nlp);
+        box.addView(nat);
+        TextView note = text(editing ? "Password dikosongkan = pakai password lama. LAN/SSID bind dan tipe WAN dipertahankan." : "WAN baru: INTERNET / Route / PPPoE, NAT + DNS aktif, bind LAN 1–4 + SSID 1.", 11, C_MUTED, false);
+        note.setPadding(0, dp(8), 0, 0);
+        box.addView(note);
+        if (editing) {
+            user.setText(existing.username == null ? "" : existing.username);
+            vlan.setText(existing.vlan == null ? "" : existing.vlan);
+            pri.setText(existing.priority == null || existing.priority.isEmpty() ? "0" : existing.priority);
+            mtu.setText(existing.mtu == null || existing.mtu.isEmpty() ? "1492" : existing.mtu);
+        } else {
+            pri.setText("0");
+            mtu.setText("1492");
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(editing ? "Edit WAN" : "Tambah WAN PPPoE")
+                .setView(scroll)
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String u = user.getText().toString().trim();
+            String p = pass.getText().toString();
+            String vl = vlan.getText().toString().trim();
+            String pr = pri.getText().toString().trim();
+            String mt = mtu.getText().toString().trim();
+            try {
+                Provision.validateWanFields(u, p, vl, pr, mt, nat.isChecked(), editing);
+            } catch (Exception e) {
+                showNote(checkMsg, e.getMessage(), 2);
+                Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                return;
+            }
+            dialog.dismiss();
+            if (editing) {
+                runProvision("Edit WAN", () -> Provision.edit(host(), passInput.getText().toString(), profile, existing.index, u, p, vl, pr, mt, nat.isChecked(), makeLogger()));
+            } else {
+                runProvision("Tambah WAN", () -> Provision.add(host(), passInput.getText().toString(), profile, u, p, vl, pr, mt, nat.isChecked(), makeLogger()));
+            }
+        }));
+        dialog.show();
+    }
+
+    private void runTestWan() {
+        if (busy || !checkOk || selectedWan == null) return;
+        final String index = selectedWan;
+        setBusy(true, "Tes internet WAN…");
+        appendLog("=== Tes Internet WAN ===");
+        wanTestResult.setVisibility(View.VISIBLE);
+        wanTestResult.setText("Menguji ping 8.8.8.8 lewat WAN...");
+        executor.execute(() -> {
+            Provision.Result res;
+            try {
+                res = Provision.testWan(host(), passInput.getText().toString(), profile, index, makeLogger());
+            } catch (Exception e) {
+                res = new Provision.Result();
+                res.error = e.getMessage();
+            }
+            Provision.Result done = res;
+            runOnUiThread(() -> {
+                String out = done.pingOutput != null && !done.pingOutput.isEmpty() ? done.pingOutput : (done.error == null ? "Tes internet gagal." : done.error);
+                wanTestResult.setText(out);
+                wanTestResult.setVisibility(View.VISIBLE);
+                if (done.ok) {
+                    statusText.setText("Tes internet berhasil.");
+                    showNote(checkMsg, "Tes internet berhasil: WAN merespons ping 8.8.8.8.", 0);
+                } else {
+                    statusText.setText("Tes internet gagal.");
+                    showNote(checkMsg, done.error == null ? "Tes internet gagal." : done.error, 2);
+                }
+                setBusy(false, null);
+            });
+        });
     }
 
     private void applySsidSelection(int pos) {
@@ -294,10 +452,6 @@ public class MainActivity extends Activity {
         appendLog("=== Siapkan & Patch ===");
         final String host = host();
         final String pw = passInput.getText().toString();
-        final String user = wanUser.getText().toString();
-        final String pass = wanPass.getText().toString();
-        final String vlan = wanVlan.getText().toString();
-        final String pri = wanPri.getText().toString();
         final String ssid = ssidInput.getText().toString();
         final String ssidPw = ssidPass.getText().toString();
         final int ssidNo = selectedSsid;
@@ -310,20 +464,7 @@ public class MainActivity extends Activity {
                 log.log("Login web berhasil.");
                 Provision.Snapshot snap = Provision.read(web);
                 if (!snap.pppoeUp) {
-                    if (user.trim().isEmpty() || pass.isEmpty() || vlan.trim().isEmpty()) {
-                        throw new FiberFixEngine.FiberException("PPPoE belum terhubung. Isi username, password, VLAN, dan priority.");
-                    }
-                    log.log("Menambah WAN karena PPPoE belum naik.");
-                    Provision.addWan(web, snap, user, pass, vlan, pri);
-                    snap = null;
-                    long start = System.currentTimeMillis();
-                    while (System.currentTimeMillis() - start < 90000) {
-                        snap = Provision.read(web);
-                        if (snap.pppoeUp) break;
-                        log.log("PPPoE belum dapat IP. Menunggu...");
-                        Thread.sleep(4000);
-                    }
-                    if (snap == null || !snap.pppoeUp) throw new FiberFixEngine.FiberException("WAN tersimpan, tetapi PPPoE belum dapat IP.");
+                    throw new FiberFixEngine.FiberException("PPPoE belum terhubung. Tambah atau perbaiki WAN dulu lewat Cek WAN.");
                 }
                 Provision.configureRemote(web, snap, log);
                 prep.service = Provision.read(web);
@@ -777,45 +918,44 @@ public class MainActivity extends Activity {
         // 2. Cek WAN
         LinearLayout wan = card();
         wan.addView(cardTitle("2. Cek WAN"));
-        TextView wanSub = text("Input cepat: username, password, VLAN, priority. WAN baru memakai INTERNET / Route / PPPoE, NAT + DNS aktif, MTU 1492, bind LAN 1–4 + SSID 1.", 12, C_MUTED, false);
+        TextView wanSub = text("Klik WAN untuk detail IP, netmask, gateway, DNS, dan tes internet. Tambah/Edit memakai dialog; tombol Hapus ada di tiap WAN.", 12, C_MUTED, false);
         wanSub.setPadding(0, dp(2), 0, dp(8));
         wan.addView(wanSub);
         serviceText = text("Belum dibaca. Tekan Cek WAN setelah Cek Modem.", 12, C_INK, false);
         serviceText.setPadding(dp(10), dp(8), dp(10), dp(8));
         serviceText.setBackground(rounded(Color.parseColor("#F8F5EC"), 10, C_LINE, 1));
         wan.addView(serviceText);
-        wanSpinner = new Spinner(this);
-        wanSpinner.setPadding(dp(4), dp(4), dp(4), dp(4));
-        wanSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { applyWanSelection(position); }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-        });
-        LinearLayout.LayoutParams wslp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        wslp.topMargin = dp(4);
-        wanSpinner.setLayoutParams(wslp);
-        wan.addView(wanSpinner);
-        wanUser = labeled(wan, "Username PPPoE", false);
-        wanPass = labeled(wan, "Password PPPoE", true);
-        wanVlan = labeled(wan, "VLAN (1–4094)", false);
-        wanVlan.setInputType(InputType.TYPE_CLASS_NUMBER);
-        wanPri = labeled(wan, "Priority (0–7)", false);
-        wanPri.setInputType(InputType.TYPE_CLASS_NUMBER);
-        wanPri.setText("0");
+        wanListContainer = new LinearLayout(this);
+        wanListContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams wlclp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wlclp.topMargin = dp(8);
+        wanListContainer.setLayoutParams(wlclp);
+        wan.addView(wanListContainer);
         btnInspect = makeButton("Cek WAN", C_TEAL, Color.WHITE, Color.parseColor("#0B5448"));
         btnAddWan = makeButton("Tambah WAN", C_SURFACE, C_INK, C_LINE);
-        btnDeleteWan = makeButton("Hapus WAN terakhir dicek", C_SURFACE, C_RED, Color.parseColor("#D8B5B5"));
         btnInspect.setOnClickListener(v -> runProvision("Cek WAN", () -> Provision.inspect(host(), passInput.getText().toString(), profile, makeLogger())));
-        btnAddWan.setOnClickListener(v -> confirmThenRun("Tambah WAN PPPoE?", "VLAN " + wanVlan.getText() + " priority " + wanPri.getText() + ". LAN 1–4 dan SSID 1 diikat ke WAN ini.", "Tambah", () -> runProvision("Tambah WAN", () -> Provision.add(host(), passInput.getText().toString(), profile, wanUser.getText().toString(), wanPass.getText().toString(), wanVlan.getText().toString(), wanPri.getText().toString(), makeLogger()))));
-        btnDeleteWan.setOnClickListener(v -> {
-            if (selectedWan == null) {
-                showNote(checkMsg, "Tekan Cek WAN, lalu hapus hanya jika satu WAN yang ingin dihapus sedang terpilih dari hasil cek.", 2);
-                return;
-            }
-            confirmThenRun("Hapus WAN?", "WAN index " + selectedWan + " akan dihapus. Internet pada VLAN itu terputus.", "Hapus", () -> runProvision("Hapus WAN", () -> Provision.delete(host(), passInput.getText().toString(), profile, selectedWan, makeLogger())));
-        });
+        btnAddWan.setOnClickListener(v -> openWanDialog(null));
         wan.addView(btnInspect);
         wan.addView(btnAddWan);
-        wan.addView(btnDeleteWan);
+        wanDetailTitle = text("Detail WAN", 14, C_INK, true);
+        wanDetailTitle.setPadding(0, dp(10), 0, dp(4));
+        wanDetailTitle.setVisibility(View.GONE);
+        wan.addView(wanDetailTitle);
+        wanDetailText = text("", 12, C_INK, false);
+        wanDetailText.setPadding(dp(10), dp(10), dp(10), dp(10));
+        wanDetailText.setBackground(rounded(Color.parseColor("#F8F5EC"), 10, C_LINE, 1));
+        wanDetailText.setVisibility(View.GONE);
+        wan.addView(wanDetailText);
+        btnTestWan = makeButton("Tes Internet (ping 8.8.8.8)", C_TEAL, Color.WHITE, Color.parseColor("#0B5448"));
+        btnTestWan.setVisibility(View.GONE);
+        btnTestWan.setOnClickListener(v -> runTestWan());
+        wan.addView(btnTestWan);
+        wanTestResult = text("", 12, Color.parseColor("#CFE2DB"), false);
+        wanTestResult.setTypeface(Typeface.MONOSPACE);
+        wanTestResult.setPadding(dp(10), dp(10), dp(10), dp(10));
+        wanTestResult.setBackground(rounded(Color.parseColor("#101C25"), 10, 0, 0));
+        wanTestResult.setVisibility(View.GONE);
+        wan.addView(wanTestResult);
         content.addView(wan);
 
         // 3. Akses Remote
@@ -847,7 +987,7 @@ public class MainActivity extends Activity {
         btnRestart = makeButton("Restart ONU", C_SURFACE, C_INK, C_LINE);
         btnRollback = makeButton("Rollback", C_SURFACE, C_RED, Color.parseColor("#D8B5B5"));
         btnField = makeButton("Siapkan Remote & Pasang Patch", C_SURFACE, C_INK, C_LINE);
-        btnField.setOnClickListener(v -> confirmThenRun("Siapkan lalu pasang patch?", "Jika PPPoE belum naik dan isian WAN lengkap, WAN baru dibuat. Lalu route, HTTPS, remote control, patch, dan SSID terakhir. ONU reboot saat patch." + wifiWarning(), "Lanjutkan", this::runField));
+        btnField.setOnClickListener(v -> confirmThenRun("Siapkan lalu pasang patch?", "Pastikan WAN PPPoE sudah ada dan dapat IP. Route, HTTPS, dan remote control diaktifkan. Lalu patch, dan SSID terakhir. ONU reboot saat patch." + wifiWarning(), "Lanjutkan", this::runField));
         btnInstall.setOnClickListener(v -> {
             if (!remoteReady) {
                 showNote(checkMsg, "Patch ditahan. Jalankan Cek Layanan dan Siapkan Remote dulu. PPPoE harus dapat IP, route, HTTPS, dan remote control harus aktif.", 2);
@@ -1037,7 +1177,7 @@ public class MainActivity extends Activity {
         if (btnInspect != null) {
             btnInspect.setEnabled(op);
             btnAddWan.setEnabled(op);
-            btnDeleteWan.setEnabled(op);
+            if (btnTestWan != null) btnTestWan.setEnabled(op && selectedWan != null);
             btnRemote.setEnabled(op);
             btnSsid.setEnabled(op);
             btnField.setEnabled(op);
@@ -1050,7 +1190,7 @@ public class MainActivity extends Activity {
         if (btnInspect != null) {
             btnInspect.setAlpha(alpha);
             btnAddWan.setAlpha(alpha);
-            btnDeleteWan.setAlpha(alpha);
+            if (btnTestWan != null) btnTestWan.setAlpha(alpha);
             btnRemote.setAlpha(alpha);
             btnSsid.setAlpha(alpha);
             btnField.setAlpha(alpha);

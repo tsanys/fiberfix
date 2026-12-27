@@ -177,7 +177,9 @@ function serviceArgs(event, args) {
 
 ipcMain.handle('fiberfix:inspect', async (event, args) => onu.inspectService(serviceArgs(event, args)));
 ipcMain.handle('fiberfix:addWan', async (event, args) => onu.addWanService(serviceArgs(event, args)));
+ipcMain.handle('fiberfix:editWan', async (event, args) => onu.editWanService(serviceArgs(event, args)));
 ipcMain.handle('fiberfix:deleteWan', async (event, args) => onu.deleteWanService(serviceArgs(event, args)));
+ipcMain.handle('fiberfix:testWan', async (event, args) => onu.testWanService(serviceArgs(event, args)));
 ipcMain.handle('fiberfix:remote', async (event, args) => onu.configureRemoteService(serviceArgs(event, args)));
 ipcMain.handle('fiberfix:ssid', async (event, args) => onu.setSsidService(serviceArgs(event, args)));
 ipcMain.handle('fiberfix:field', async (event, args) => onu.fieldSetup(serviceArgs(event, args)));

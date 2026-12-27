@@ -12,16 +12,16 @@ Alat teknisi untuk memasang patch firewall/remote-management pada ONU FiberHome
 | Produk | Nama | Artefak |
 |---|---|---|
 | Brand | **FiberFix** | — |
-| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.3.1-macOS-arm64.zip` |
-| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.3.1.apk` |
+| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.3.2-macOS-arm64.zip` |
+| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.3.2.apk` |
 
 Artefak rilis tersedia di halaman **Releases** repo ini.
 
-## Download v0.3.1
+## Download v0.3.2
 
-- [FiberFix Desktop 0.3.1 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.3.1/FiberFix-Desktop-0.3.1-macOS-arm64.zip)
-- [FiberFix Teknisi 0.3.1 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.3.1/FiberFix-Teknisi-0.3.1.apk)
-- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.3.1/SHA256SUMS.txt)
+- [FiberFix Desktop 0.3.2 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.3.2/FiberFix-Desktop-0.3.2-macOS-arm64.zip)
+- [FiberFix Teknisi 0.3.2 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.3.2/FiberFix-Teknisi-0.3.2.apk)
+- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.3.2/SHA256SUMS.txt)
 
 ## Alur teknisi
 
@@ -29,9 +29,10 @@ Urutan kartu di aplikasi mengikuti alur lapangan:
 
 1. **Cek Modem** — login web admin, baca model/software/hardware/serial, cocokkan
    dengan profil build. Build tak dikenal tidak diizinkan dipatch.
-2. **Cek WAN** — daftar WAN, status PPPoE, IP. Klik salah satu WAN untuk mengisi form
-   (username, VLAN, priority; password tidak dibaca dari ONU). Tambah / hapus WAN PPPoE
-   INTERNET route dengan input username, password, VLAN, priority. Default WAN baru:
+2. **Cek WAN** — daftar WAN, status PPPoE, IP. Klik WAN untuk melihat detail IP, netmask,
+   gateway, DNS, uptime, MTU, NAT, binding, lalu **Tes Internet** (ping 8.8.8.8 lewat WAN
+   dari ONU). Tambah dan Edit WAN memakai dialog; tombol Edit/Hapus ada di tiap item WAN.
+   Edit boleh mengosongkan password untuk mempertahankan password lama. WAN baru default:
    INTERNET / Route / PPPoE, NAT + DNS aktif, MTU 1492, bind LAN 1–4 + SSID 1.
 3. **Akses Remote** — hanya jika PPPoE sudah dapat IP: default route ke WAN itu,
    HTTPS, dan remote control.
@@ -78,7 +79,7 @@ docs/TECHNICAL.md                     # catatan teknis singkat
 
 ## Pemakaian teknisi — macOS
 
-1. Unduh `FiberFix-Desktop-0.3.1-macOS-arm64.zip`, ekstrak, buka
+1. Unduh `FiberFix-Desktop-0.3.2-macOS-arm64.zip`, ekstrak, buka
    `FiberFix Desktop.app`. Karena unsigned/ad-hoc: klik kanan → **Open**, atau:
    ```sh
    xattr -dr com.apple.quarantine "/Applications/FiberFix Desktop.app"
@@ -89,7 +90,7 @@ docs/TECHNICAL.md                     # catatan teknis singkat
 
 ## Pemakaian teknisi — Android
 
-1. Install `FiberFix-Teknisi-0.3.1.apk` (izinkan install dari sumber tidak
+1. Install `FiberFix-Teknisi-0.3.2.apk` (izinkan install dari sumber tidak
    dikenal).
 2. Sambungkan HP ke Wi-Fi/LAN ONU.
 3. Ikuti kartu berurutan: **1. Cek Modem** → **2. Cek WAN** → **3. Akses Remote**

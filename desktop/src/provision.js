@@ -59,6 +59,7 @@ function parseWanConfig(html) {
   const indexes = splitPipe(jsAssign(html, 'wan_Index'));
   const enables = splitPipe(jsAssign(html, 'wan_enable_all'));
   const users = splitPipe(jsAssign(html, 'wan_pp_n'));
+  const pwds = splitPipe(jsAssign(html, 'wan_pp_p'));
   const vids = splitPipe(jsAssign(html, 'wanVIDDate'));
   const pris = splitPipe(jsAssign(html, 'wanPriorityDate'));
   const types = splitPipe(jsAssign(html, 'wanTypeDate'));
@@ -99,9 +100,12 @@ function parseWanConfig(html) {
       nat: nats[i] === '1',
       mtu: mtus[i] || '',
       username: users[i] || '',
+      passwordMasked: pwds[i] || '',
       pppoeState: pppStates[i] || '',
       lanBind: fe[i] || '',
       ssidBind: ssid[i] || '',
+      lanBoxes: String(fe[i] || '').split(',').map((v) => v.trim()).filter((v) => v && v !== '0'),
+      ssidBoxes: String(ssid[i] || '').split(',').map((v) => v.trim()).filter((v) => v && v !== '0'),
       ip: '',
       mask: '',
       dns: '',
@@ -135,15 +139,16 @@ function parseWanState(html) {
   });
 }
 
-function mergeWan(config, state, gateways) {
+function mergeWan(config, state, gateways, uptimes) {
   const gw = splitPipe(gateways || '');
+  const up = splitPipe(uptimes || '');
   return config.map((wan, i) => {
     const st =
       state.find((s) => s.vlan && wan.vlan && s.vlan === wan.vlan && s.ipModeName === wan.ipModeName) ||
       state[i] ||
       {};
     const ip = st.ip || '';
-    const up = /up/i.test(st.linkState || '') && isIpv4(ip);
+    const isUp = /up/i.test(st.linkState || '') && isIpv4(ip);
     return {
       ...wan,
       linkState: st.linkState || (wan.pppoeState === '1' ? 'Up' : ''),
@@ -151,8 +156,9 @@ function mergeWan(config, state, gateways) {
       mask: st.mask || '',
       dns: st.dns || '',
       gateway: gw[i] || '',
+      uptime: up[i] || '',
       connectionName: wan.connectionName || st.connectionName || '',
-      connected: up,
+      connected: isUp,
     };
   });
 }
@@ -317,7 +323,12 @@ async function readSnapshot(web) {
   if (!token) throw new Error('Token CSRF tidak ditemukan. Sesi admin mungkin sudah habis.');
   const config = parseWanConfig(wanPage.body);
   const state = parseWanState(statePage.body);
-  const wans = mergeWan(config, state, jsAssign(statePage.body, 'wan_gateway_bufftemp'));
+  const wans = mergeWan(
+    config,
+    state,
+    jsAssign(statePage.body, 'wan_gateway_bufftemp'),
+    jsAssign(statePage.body, 'uptime_buff')
+  );
   let wifi = [];
   let wifiError = '';
   let wifiMax = 1;
@@ -349,18 +360,22 @@ async function readSnapshot(web) {
   return snapshot;
 }
 
-function validateWanInput(input) {
+function validateWanInput(input, options = {}) {
+  const editing = Boolean(options.editing);
   const username = String(input.username || '').trim();
   const password = String(input.password || '');
   const vlan = parseInt(input.vlan, 10);
   const priority = parseInt(input.priority, 10);
+  const mtuRaw = input.mtu == null || String(input.mtu).trim() === '' ? 1492 : parseInt(input.mtu, 10);
+  const nat = input.nat === undefined || input.nat === null ? true : Boolean(input.nat);
   if (!username) throw new Error('Username PPPoE wajib diisi.');
   if (username.length > 64) throw new Error('Username PPPoE terlalu panjang (maks 64).');
-  if (!password) throw new Error('Password PPPoE wajib diisi.');
-  if (password.length > 64) throw new Error('Password PPPoE terlalu panjang (maks 64).');
+  if (!editing && !password) throw new Error('Password PPPoE wajib diisi.');
+  if (password && password.length > 64) throw new Error('Password PPPoE terlalu panjang (maks 64).');
   if (!Number.isInteger(vlan) || vlan < 1 || vlan > 4094) throw new Error('VLAN harus angka 1–4094.');
   if (!Number.isInteger(priority) || priority < 0 || priority > 7) throw new Error('Priority harus angka 0–7.');
-  return { username, password, vlan, priority };
+  if (!Number.isInteger(mtuRaw) || mtuRaw < 1280 || mtuRaw > 1500) throw new Error('MTU harus angka 1280–1500.');
+  return { username, password, vlan, priority, mtu: mtuRaw, nat };
 }
 
 function validateSsid(input) {
@@ -377,8 +392,10 @@ function validateSsid(input) {
   return { ssid, password, index };
 }
 
-function assertNoDuplicateVlan(wans, vlan) {
-  const hit = (wans || []).find((w) => String(w.vlan) === String(vlan));
+function assertNoDuplicateVlan(wans, vlan, excludeIndex) {
+  const hit = (wans || []).find(
+    (w) => String(w.vlan) === String(vlan) && (excludeIndex === undefined || String(w.index) !== String(excludeIndex))
+  );
   if (hit) {
     throw new Error(`VLAN ${vlan} sudah dipakai WAN ${hit.name || hit.routeName || hit.index}. Hapus WAN itu dulu, atau pakai VLAN lain.`);
   }
@@ -398,9 +415,9 @@ async function addWan(web, token, input) {
     vlan_mode: '1',
     wan_vid: String(spec.vlan),
     wan_priority: String(spec.priority),
-    nat_enable: '1',
+    nat_enable: spec.nat ? '1' : '0',
     dns_enable: '1',
-    wan_mtu: '1492',
+    wan_mtu: String(spec.mtu),
     ipv6_enable: '1',
     ipModel: '2',
     pppoeUser: spec.username,
@@ -410,6 +427,43 @@ async function addWan(web, token, input) {
     fw_curIndex: 'new',
   };
   const extra = binds.map((b) => ['wan_feBox', b]).concat([['wan_ssidBox', '1']]);
+  const referer = `http://${web.host}/internet/wan_new.asp`;
+  const res = await postGoform(web, '/goform/WanTr069Cfg', fields, referer, token, extra);
+  return { status: res.status, body: String(res.body || '').slice(0, 180), spec: { ...spec, password: undefined } };
+}
+
+async function updateWan(web, token, target, input) {
+  if (!target) throw new Error('WAN yang akan diedit tidak ditemukan.');
+  if (target.connectionType !== 1 || target.ipMode !== 2) {
+    throw new Error('Dialog edit hanya untuk WAN Route PPPoE.');
+  }
+  const spec = validateWanInput(input, { editing: true });
+  const password = spec.password || target.passwordMasked;
+  if (!password) {
+    throw new Error('Password PPPoE lama tidak tersedia. Isi password baru untuk menyimpan perubahan.');
+  }
+  const fields = {
+    wan_enable: '1',
+    vlan_enable: '1',
+    wan_connectionmode: String(target.serviceType == null ? 1 : target.serviceType),
+    wan_connectionType: '1',
+    vlan_mode: '1',
+    wan_vid: String(spec.vlan),
+    wan_priority: String(spec.priority),
+    nat_enable: spec.nat ? '1' : '0',
+    dns_enable: '1',
+    wan_mtu: String(spec.mtu),
+    ipv6_enable: '1',
+    ipModel: '2',
+    pppoeUser: spec.username,
+    pppoePass: password,
+    pppoeOPMode: '0',
+    pppoeRetryPeriod: '20',
+    fw_curIndex: String(target.index),
+  };
+  const lanBoxes = target.lanBoxes && target.lanBoxes.length ? target.lanBoxes : ['1', '2', '4', '8'];
+  const ssidBoxes = target.ssidBoxes && target.ssidBoxes.length ? target.ssidBoxes : ['1'];
+  const extra = lanBoxes.map((b) => ['wan_feBox', b]).concat(ssidBoxes.map((b) => ['wan_ssidBox', b]));
   const referer = `http://${web.host}/internet/wan_new.asp`;
   const res = await postGoform(web, '/goform/WanTr069Cfg', fields, referer, token, extra);
   return { status: res.status, body: String(res.body || '').slice(0, 180), spec: { ...spec, password: undefined } };
@@ -485,6 +539,32 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function pingFromOnu(web, wan, pingHost = '8.8.8.8', times = 3) {
+  const wanValue = wan.routeName || wan.name;
+  if (!wanValue) throw new Error('Nama WAN untuk tes ping tidak ditemukan.');
+  let output = '';
+  for (let n = 1; n <= 12; n += 1) {
+    const path =
+      `/goform/ping_diagnosis?ping_ip=${encodeURIComponent(pingHost)}&ping_times=${times}` +
+      `&ping_wan=${encodeURIComponent(wanValue)}&requestNum=${n}&diagtype=1&r=${Math.random()}`;
+    const res = await web.rawGet(path, `http://${web.host}/application/ping_diagnosis_new.asp`);
+    const text = decodeOnuText(String(res.body || ''));
+    const parts = text.split('|');
+    const state = String(parts[0] || '').trim();
+    if (parts[1]) output += parts[1];
+    if (state === '2' || state === '0') {
+      const ok = /ttl[=\s]|bytes from|icmp_seq/i.test(output) && !/100% packet loss|unreachable|timeout/i.test(output);
+      return { ok, output: output.trim(), raw: text.slice(0, 2000) };
+    }
+    if (state !== '1') {
+      const ok = /ttl[=\s]|bytes from|icmp_seq/i.test(text) && !/100% packet loss|unreachable|timeout/i.test(text);
+      return { ok, output: text.trim(), raw: text.slice(0, 2000) };
+    }
+    await sleep(700);
+  }
+  return { ok: /ttl[=\s]|bytes from|icmp_seq/i.test(output), output: output.trim(), raw: output.slice(0, 2000), timeout: true };
+}
+
 async function waitForInternet(web, timeoutMs, log) {
   const start = Date.now();
   let last = null;
@@ -512,6 +592,8 @@ module.exports = {
   validateSsid,
   assertNoDuplicateVlan,
   addWan,
+  updateWan,
+  pingFromOnu,
   deleteWan,
   setDefaultRoute,
   setHttps,

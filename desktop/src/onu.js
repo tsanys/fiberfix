@@ -377,6 +377,23 @@ class OnuWeb {
     return this.request('POST', reqPath, { body, headers });
   }
 
+  rawGet(reqPath, referer, extraHeaders = {}) {
+    const headers = {
+      Referer: referer || `http://${this.host}/`,
+      ...extraHeaders,
+    };
+    if (this.cookies.size) headers.Cookie = this.cookieHeader();
+    return rawHttpRequest({
+      host: this.host,
+      port: this.port,
+      method: 'GET',
+      reqPath,
+      headers,
+      body: null,
+      timeout: 12000,
+    }).then((res) => ({ status: res.status || 200, body: res.body || '', raw: res.raw || '' }));
+  }
+
   rawPost(reqPath, body, referer, extraHeaders = {}) {
     const payload = Buffer.isBuffer(body) ? body : Buffer.from(String(body || ''), 'utf8');
     const headers = {
@@ -1310,6 +1327,9 @@ function publicWan(w) {
     mask: w.mask,
     gateway: w.gateway,
     dns: w.dns,
+    uptime: w.uptime || '',
+    lanBind: w.lanBind || '',
+    ssidBind: w.ssidBind || '',
   };
 }
 
@@ -1427,6 +1447,94 @@ async function addWanService({ host, adminPassword, profiles, profileId, wan, lo
   } catch (e) {
     result.error = e.message;
     emit(`ERROR: ${e.message}`);
+    return result;
+  }
+}
+
+async function editWanService({ host, adminPassword, profiles, profileId, index, wan, log }) {
+  const result = { ok: false, logs: [], warnings: [] };
+  const emit = (m) => {
+    result.logs.push(m);
+    if (log) log(m);
+  };
+  try {
+    if (index === undefined || index === null || String(index) === '') throw new Error('WAN yang akan diedit tidak dipilih.');
+    const spec = provision.validateWanInput(wan || {}, { editing: true });
+    const profile = requireMatchedProfile(profiles, profileId);
+    const service = await withAdmin(host, adminPassword, profile, emit, async (web) => {
+      const before = await provision.readSnapshot(web);
+      const target = before.wans.find((w) => String(w.index) === String(index));
+      if (!target) throw new Error(`WAN index ${index} tidak ditemukan.`);
+      provision.assertNoDuplicateVlan(before.wans, spec.vlan, target.index);
+      emit(`Mengubah WAN ${target.name || target.index}: VLAN ${spec.vlan}, priority ${spec.priority}, MTU ${spec.mtu}.`);
+      const posted = await provision.updateWan(web, before.token, target, spec);
+      if (posted.status && posted.status >= 400) throw new Error(`ONU menolak perubahan WAN (HTTP ${posted.status}).`);
+      emit('Perubahan WAN tersimpan. Menunggu PPPoE tersambung kembali...');
+      await sleep(1500);
+      const waited = await provision.waitForInternet(web, 45000, emit);
+      return waited.snapshot || (await provision.readSnapshot(web));
+    });
+    result.service = publicSnapshot(service);
+    const updated = (service.wans || []).find((w) => String(w.index) === String(index));
+    if (!updated) throw new Error('WAN tidak ditemukan setelah perubahan disimpan.');
+    if (updated.username !== spec.username || String(updated.vlan) !== String(spec.vlan)) {
+      throw new Error('Perubahan WAN belum terlihat di ONU. Periksa kembali daftar WAN.');
+    }
+    result.ok = true;
+    emit(
+      updated.connected
+        ? `WAN ${updated.name || updated.index} tersimpan dan PPPoE terhubung, IP ${updated.ip}.`
+        : `WAN ${updated.name || updated.index} tersimpan, tetapi PPPoE belum terhubung.`
+    );
+    if (!updated.connected) {
+      result.warnings.push('WAN tersimpan tetapi PPPoE belum mendapat IP. Cek username/password/VLAN.');
+    }
+    return result;
+  } catch (e) {
+    result.error = e.message;
+    emit(`ERROR: ${e.message}`);
+    return result;
+  }
+}
+
+async function testWanService({ host, adminPassword, profiles, profileId, index, log, progress }) {
+  const result = { ok: false, logs: [] };
+  const emit = (m) => {
+    result.logs.push(m);
+    if (log) log(m);
+  };
+  const step = (name, status, detail) => {
+    if (progress) progress({ step: name, status, detail });
+  };
+  try {
+    const profile = requireMatchedProfile(profiles, profileId);
+    const tested = await withAdmin(host, adminPassword, profile, emit, async (web) => {
+      const snap = await provision.readSnapshot(web);
+      let target = index === undefined || index === null ? null : snap.wans.find((w) => String(w.index) === String(index));
+      if (!target) target = provision.internetRoute(snap.wans).find((w) => w.connected) || provision.internetRoute(snap.wans)[0];
+      if (!target) throw new Error('Tidak ada WAN INTERNET yang bisa dites.');
+      if (!target.connected) throw new Error(`WAN ${target.name || target.index} belum terhubung / belum dapat IP PPPoE.`);
+      emit(`WAN ${target.name || target.index} terhubung, IP ${target.ip}. Tes ping 8.8.8.8 lewat WAN...`);
+      step('ping', 'running', `Ping 8.8.8.8 via ${target.name || target.index}`);
+      const ping = await provision.pingFromOnu(web, target, '8.8.8.8', 3);
+      return { target, ping };
+    });
+    result.wan = publicWan(tested.target);
+    result.ping = tested.ping;
+    result.ok = Boolean(tested.ping && tested.ping.ok);
+    if (result.ok) {
+      emit('Tes internet berhasil: 8.8.8.8 merespons lewat WAN.');
+      step('ping', 'ok', 'Internet terhubung');
+    } else {
+      result.error = 'Ping 8.8.8.8 lewat WAN tidak mendapat balasan.';
+      emit(`Tes internet gagal. Output: ${(tested.ping && tested.ping.output) || '-'}`);
+      step('ping', 'fail', 'Ping gagal');
+    }
+    return result;
+  } catch (e) {
+    result.error = e.message;
+    emit(`ERROR: ${e.message}`);
+    step('ping', 'fail', e.message);
     return result;
   }
 }
@@ -1691,7 +1799,9 @@ module.exports = {
   rebootOnu,
   inspectService,
   addWanService,
+  editWanService,
   deleteWanService,
+  testWanService,
   configureRemoteService,
   setSsidService,
   fieldSetup,

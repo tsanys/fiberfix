@@ -36,6 +36,8 @@ const progress = (p) => console.log(`[progress] ${p.step} ${p.status}: ${p.detai
     res = await onu.inspectService({ host, adminPassword: password, profiles, profileId: profiles[0].id, log });
   } else if (cmd === 'remote') {
     res = await onu.configureRemoteService({ host, adminPassword: password, profiles, profileId: profiles[0].id, log, progress });
+  } else if (cmd === 'testwan') {
+    res = await onu.testWanService({ host, adminPassword: password, profiles, profileId: profiles[0].id, log, progress });
   } else {
     console.error('unknown command');
     process.exit(2);
