@@ -5,7 +5,10 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
+import android.provider.Settings;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -17,11 +20,14 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -57,9 +63,17 @@ public class MainActivity extends Activity {
     private EditText passInput;
     private EditText wanUser, wanPass, wanVlan, wanPri, ssidInput, ssidPass;
     private Button btnDefault, btnCheck, btnInstall, btnVerify, btnRestart, btnRollback;
-    private Button btnInspect, btnAddWan, btnDeleteWan, btnRemote, btnSsid, btnField;
+    private Button btnInspect, btnAddWan, btnDeleteWan, btnRemote, btnSsid, btnField, btnUpdate;
+    private Updater.UpdateInfo updateInfo;
+    private boolean updating = false;
+    private String pendingApkPath;
+    private long lastUpdateLog = 0;
     private TextView serviceText, remoteText, ssidText;
+    private Spinner wanSpinner, ssidSpinner;
+    private Provision.Snapshot lastSnapshot;
     private String selectedWan;
+    private int selectedSsid = 1;
+    private boolean populating;
     private boolean remoteReady;
     private TextView infoModel, infoSoftware, infoHardware, infoSerial, infoPon, infoState;
     private TextView compatChip, compatNote, checkMsg, statusText, verifyChip, warningBox;
@@ -180,6 +194,67 @@ public class MainActivity extends Activity {
             }
         }
         ssidText.setText(wb.toString());
+
+        lastSnapshot = s;
+        populating = true;
+        if (wanSpinner != null) {
+            List<String> labels = new ArrayList<>();
+            for (Provision.Wan w : s.wans) {
+                labels.add((w.name.isEmpty() ? "WAN " + w.index : w.name) + (w.connected ? " · " + w.ip : " · belum terhubung"));
+            }
+            ArrayAdapter<String> wa = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+            wa.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            wanSpinner.setAdapter(wa);
+            if (!s.wans.isEmpty()) {
+                selectedWan = s.wans.get(0).index;
+                wanSpinner.setSelection(0);
+                applyWanSelection(0);
+            } else {
+                selectedWan = null;
+                wanUser.setText("");
+                wanPass.setText("");
+                wanVlan.setText("");
+            }
+        }
+        if (ssidSpinner != null) {
+            List<String> labels = new ArrayList<>();
+            for (int i = 1; i <= s.wifiMax; i++) {
+                Provision.Wifi cur = null;
+                for (Provision.Wifi w : s.wifi) if (w.index == i) cur = w;
+                labels.add("SSID " + i + (cur != null && !cur.ssid.isEmpty() ? " — " + cur.ssid : ""));
+            }
+            ArrayAdapter<String> sa = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+            sa.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            ssidSpinner.setAdapter(sa);
+            selectedSsid = Math.max(1, Math.min(selectedSsid, s.wifiMax));
+            ssidSpinner.setSelection(selectedSsid - 1);
+            applySsidSelection(selectedSsid - 1);
+        }
+        populating = false;
+        if (wanSpinner != null && wanSpinner.getSelectedItemPosition() >= 0) applyWanSelection(wanSpinner.getSelectedItemPosition());
+        if (ssidSpinner != null && ssidSpinner.getSelectedItemPosition() >= 0) applySsidSelection(ssidSpinner.getSelectedItemPosition());
+    }
+
+    private void applyWanSelection(int pos) {
+        if (populating || lastSnapshot == null || pos < 0 || pos >= lastSnapshot.wans.size()) return;
+        Provision.Wan w = lastSnapshot.wans.get(pos);
+        selectedWan = w.index;
+        wanUser.setText(w.username == null ? "" : w.username);
+        wanPass.setText("");
+        wanVlan.setText(w.vlan == null ? "" : w.vlan);
+        wanPri.setText(w.priority == null || w.priority.isEmpty() ? "0" : w.priority);
+        statusText.setText("Form WAN diisi dari " + (w.name.isEmpty() ? "WAN " + w.index : w.name) + ". Password tidak ditampilkan ONU.");
+    }
+
+    private void applySsidSelection(int pos) {
+        if (populating || lastSnapshot == null || pos < 0) return;
+        int idx = pos + 1;
+        if (idx > lastSnapshot.wifiMax) return;
+        selectedSsid = idx;
+        String name = "";
+        for (Provision.Wifi w : lastSnapshot.wifi) if (w.index == idx) name = w.ssid;
+        ssidInput.setText(name);
+        ssidPass.setText("");
     }
 
     private void runProvision(String label, java.util.concurrent.Callable<Provision.Result> job) {
@@ -221,7 +296,7 @@ public class MainActivity extends Activity {
         final String pri = wanPri.getText().toString();
         final String ssid = ssidInput.getText().toString();
         final String ssidPw = ssidPass.getText().toString();
-        final int ssidNo = 1;
+        final int ssidNo = selectedSsid;
         executor.execute(() -> {
             FiberFixEngine.Logger log = makeLogger();
             Provision.Result prep = new Provision.Result();
@@ -335,12 +410,158 @@ public class MainActivity extends Activity {
         try {
             profile = FiberFixEngine.loadDefaultProfile(getAssets());
             passInput.setText(profile.defaultAdminPassword);
-            appendLog("FiberFix Teknisi v0.2.1 siap. Profil tersedia: " + profile.displayName);
+            String ver = "?";
+            try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
+            appendLog("FiberFix Teknisi v" + ver + " siap. Profil tersedia: " + profile.displayName);
             appendLog("Hubungkan HP ke Wi-Fi/LAN ONU, pastikan password admin benar, lalu klik Cek Modem.");
         } catch (Exception e) {
             appendLog("ERROR memuat profil: " + e.getMessage());
         }
         updateButtons();
+        renderUpdateButton();
+        executor.execute(() -> {
+            final Updater.UpdateInfo info = Updater.checkForUpdate(getApplicationContext());
+            runOnUiThread(() -> {
+                updateInfo = info;
+                if (info.ok && info.hasUpdate) {
+                    appendLog("Update tersedia: v" + info.latestVersion + " (terpasang v" + info.currentVersion + "). Klik tombol Update di kanan atas.");
+                }
+                renderUpdateButton();
+            });
+        });
+    }
+
+    private void renderUpdateButton() {
+        if (btnUpdate == null) return;
+        btnUpdate.setEnabled(!updating);
+        if (updating) {
+            btnUpdate.setText("Mengupdate…");
+            btnUpdate.setTextColor(Color.parseColor("#CBD7DD"));
+            btnUpdate.setBackground(rounded(Color.parseColor("#223F52"), 10, Color.parseColor("#587182"), 1));
+        } else if (updateInfo != null && updateInfo.hasUpdate) {
+            btnUpdate.setText("Update v" + updateInfo.latestVersion);
+            btnUpdate.setTextColor(Color.parseColor("#1A1A1A"));
+            btnUpdate.setBackground(rounded(C_AMBER, 10, C_AMBER, 0));
+        } else {
+            btnUpdate.setText("Cek Update");
+            btnUpdate.setTextColor(Color.parseColor("#F5F2E8"));
+            btnUpdate.setBackground(rounded(Color.parseColor("#223F52"), 10, Color.parseColor("#587182"), 1));
+        }
+        btnUpdate.setAlpha(updating ? 0.6f : 1f);
+    }
+
+    private void onUpdateButton() {
+        if (updating) return;
+        if (updateInfo != null && updateInfo.hasUpdate) {
+            confirmThenRun("Update ke v" + updateInfo.latestVersion + "?",
+                    "APK akan diunduh, dicek SHA-256, lalu installer Android terbuka. Setujui install untuk memperbarui aplikasi.",
+                    "Update Sekarang", this::startUpdate);
+            return;
+        }
+        checkUpdate(true);
+    }
+
+    private void checkUpdate(boolean manual) {
+        if (updating) return;
+        btnUpdate.setEnabled(false);
+        btnUpdate.setText("Cek Update…");
+        appendLog("Cek update aplikasi...");
+        executor.execute(() -> {
+            final Updater.UpdateInfo info = Updater.checkForUpdate(getApplicationContext());
+            runOnUiThread(() -> {
+                updateInfo = info;
+                if (!info.ok) {
+                    if (manual) {
+                        appendLog("Cek update gagal: " + (info.error == null ? "tidak diketahui" : info.error));
+                        showNote(checkMsg, "Cek update gagal: " + (info.error == null ? "tidak diketahui" : info.error), 2);
+                    }
+                } else if (info.hasUpdate) {
+                    appendLog("Update tersedia: v" + info.latestVersion + " (terpasang v" + info.currentVersion + ").");
+                    if (manual) showNote(checkMsg, "Update v" + info.latestVersion + " tersedia. Klik tombol Update di kanan atas.", 0);
+                } else {
+                    appendLog("Aplikasi sudah versi terbaru (v" + info.currentVersion + ").");
+                    if (manual) showNote(checkMsg, "Aplikasi sudah versi terbaru (v" + info.currentVersion + ").", 0);
+                }
+                renderUpdateButton();
+            });
+        });
+    }
+
+    private void startUpdate() {
+        if (updating || updateInfo == null || !updateInfo.hasUpdate) return;
+        updating = true;
+        lastUpdateLog = 0;
+        renderUpdateButton();
+        appendLog("=== Mulai update ke v" + updateInfo.latestVersion + " ===");
+        final Updater.UpdateInfo info = updateInfo;
+        executor.execute(() -> {
+            try {
+                File apk = Updater.downloadVerified(getApplicationContext(), info, (phase, percent, received, total) -> {
+                    if ("verify".equals(phase)) {
+                        runOnUiThread(() -> appendLog("Memverifikasi checksum SHA-256 APK..."));
+                    } else if ("download".equals(phase)) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastUpdateLog > 1500 || percent == 100) {
+                            lastUpdateLog = now;
+                            runOnUiThread(() -> appendLog("Mengunduh APK update… " + percent + "%"));
+                        }
+                    }
+                });
+                runOnUiThread(() -> {
+                    updating = false;
+                    renderUpdateButton();
+                    appendLog("Update siap dipasang: " + apk.getName());
+                    showNote(checkMsg, "Update siap. Installer Android akan terbuka; setujui install untuk memperbarui.", 0);
+                    installApk(apk.getAbsolutePath());
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    updating = false;
+                    renderUpdateButton();
+                    appendLog("Update gagal: " + e.getMessage());
+                    showNote(checkMsg, "Update gagal: " + e.getMessage(), 2);
+                });
+            }
+        });
+    }
+
+    private void installApk(String apkPath) {
+        File f = new File(apkPath);
+        if (!f.isFile()) {
+            showNote(checkMsg, "File APK update tidak ditemukan.", 2);
+            return;
+        }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            pendingApkPath = apkPath;
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                showNote(checkMsg, "Izinkan install dari sumber tidak dikenal untuk FiberFix Teknisi, lalu kembali ke aplikasi.", 1);
+            } catch (Exception e) {
+                showNote(checkMsg, "Buka Settings → Izinkan install dari sumber tidak dikenal untuk FiberFix Teknisi.", 1);
+            }
+            return;
+        }
+        try {
+            Uri uri = Uri.parse("content://" + Updater.AUTHORITY + "/" + Uri.encode(f.getName()));
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.setClipData(ClipData.newRawUri("APK", uri));
+            startActivity(i);
+        } catch (Exception e) {
+            showNote(checkMsg, "Gagal membuka installer: " + e.getMessage(), 2);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingApkPath != null && getPackageManager().canRequestPackageInstalls()) {
+            String p = pendingApkPath;
+            pendingApkPath = null;
+            installApk(p);
+        }
     }
 
     private View buildUi() {
@@ -369,6 +590,14 @@ public class MainActivity extends Activity {
         titleBox.addView(text("FiberFix Teknisi", 21, Color.parseColor("#F5F2E8"), true));
         titleBox.addView(text("WAN, akses remote, dan patch ONU FiberHome", 11, Color.parseColor("#CBD7DD"), false));
         header.addView(titleBox);
+        btnUpdate = makeButton("Cek Update", Color.parseColor("#223F52"), Color.parseColor("#F5F2E8"), Color.parseColor("#587182"));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36));
+        btnUpdate.setLayoutParams(ulp);
+        btnUpdate.setMinimumHeight(dp(36));
+        btnUpdate.setTextSize(11);
+        btnUpdate.setPadding(dp(8), 0, dp(8), 0);
+        btnUpdate.setOnClickListener(v -> onUpdateButton());
+        header.addView(btnUpdate);
         root.addView(header);
 
         LinearLayout content = new LinearLayout(this);
@@ -464,13 +693,23 @@ public class MainActivity extends Activity {
         // 2. Cek WAN
         LinearLayout wan = card();
         wan.addView(cardTitle("2. Cek WAN"));
-        TextView wanSub = text("Pastikan WAN PPPoE sudah ada dan dapat IP sebelum lanjut ke akses remote.", 12, C_MUTED, false);
+        TextView wanSub = text("Input cepat: username, password, VLAN, priority. WAN baru memakai INTERNET / Route / PPPoE, NAT + DNS aktif, MTU 1492, bind LAN 1–4 + SSID 1.", 12, C_MUTED, false);
         wanSub.setPadding(0, dp(2), 0, dp(8));
         wan.addView(wanSub);
         serviceText = text("Belum dibaca. Tekan Cek WAN setelah Cek Modem.", 12, C_INK, false);
         serviceText.setPadding(dp(10), dp(8), dp(10), dp(8));
         serviceText.setBackground(rounded(Color.parseColor("#F8F5EC"), 10, C_LINE, 1));
         wan.addView(serviceText);
+        wanSpinner = new Spinner(this);
+        wanSpinner.setPadding(dp(4), dp(4), dp(4), dp(4));
+        wanSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { applyWanSelection(position); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
+        LinearLayout.LayoutParams wslp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wslp.topMargin = dp(4);
+        wanSpinner.setLayoutParams(wslp);
+        wan.addView(wanSpinner);
         wanUser = labeled(wan, "Username PPPoE", false);
         wanPass = labeled(wan, "Password PPPoE", true);
         wanVlan = labeled(wan, "VLAN (1–4094)", false);
@@ -584,12 +823,19 @@ public class MainActivity extends Activity {
         ssidText.setPadding(dp(10), dp(8), dp(10), dp(8));
         ssidText.setBackground(rounded(Color.parseColor("#F8F5EC"), 10, C_LINE, 1));
         wifiCard.addView(ssidText);
-        ssidInput = labeled(wifiCard, "SSID 1", false);
+        ssidSpinner = new Spinner(this);
+        ssidSpinner.setPadding(dp(4), dp(4), dp(4), dp(4));
+        ssidSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) { applySsidSelection(position); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
+        wifiCard.addView(ssidSpinner);
+        ssidInput = labeled(wifiCard, "Nama SSID", false);
         ssidPass = labeled(wifiCard, "Password Wi-Fi (wajib diisi ulang)", true);
         btnSsid = makeButton("Set SSID", C_SURFACE, C_INK, C_LINE);
-        btnSsid.setOnClickListener(v -> confirmThenRun("Ubah SSID 1?", "SSID 2.4 GHz utama menjadi \"" + ssidInput.getText() + "\". Password Wi-Fi wajib diisi ulang. Wi-Fi bisa putus sebentar.", "Set SSID", () -> runProvision("Set SSID", () -> Provision.ssid(host(), passInput.getText().toString(), profile, 1, ssidInput.getText().toString(), ssidPass.getText().toString(), makeLogger()))));
+        btnSsid.setOnClickListener(v -> confirmThenRun("Ubah SSID " + selectedSsid + "?", "SSID " + selectedSsid + " menjadi \"" + ssidInput.getText() + "\". Password Wi-Fi wajib diisi ulang. Wi-Fi bisa putus sebentar.", "Set SSID", () -> runProvision("Set SSID", () -> Provision.ssid(host(), passInput.getText().toString(), profile, selectedSsid, ssidInput.getText().toString(), ssidPass.getText().toString(), makeLogger()))));
         wifiCard.addView(btnSsid);
-        TextView wifiHint = text("Hanya SSID 1 yang didukung. Password Wi-Fi wajib 8–63 karakter.", 11, C_MUTED, false);
+        TextView wifiHint = text("Daftar SSID mengikuti dukungan ONU. Password Wi-Fi wajib 8–63 karakter.", 11, C_MUTED, false);
         wifiCard.addView(wifiHint);
         content.addView(wifiCard);
 

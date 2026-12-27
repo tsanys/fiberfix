@@ -16,6 +16,13 @@ contextBridge.exposeInMainWorld('fiberfix', {
   remote: (args) => ipcRenderer.invoke('fiberfix:remote', args),
   ssid: (args) => ipcRenderer.invoke('fiberfix:ssid', args),
   field: (args) => ipcRenderer.invoke('fiberfix:field', args),
+  updateCheck: () => ipcRenderer.invoke('fiberfix:updateCheck'),
+  updateInstall: () => ipcRenderer.invoke('fiberfix:updateInstall'),
+  onUpdateProgress: (cb) => {
+    const listener = (_event, p) => cb(p);
+    ipcRenderer.on('fiberfix:updateProgress', listener);
+    return () => ipcRenderer.removeListener('fiberfix:updateProgress', listener);
+  },
   onLog: (cb) => {
     const listener = (_event, msg) => cb(msg);
     ipcRenderer.on('fiberfix:log', listener);

@@ -11,6 +11,9 @@ const state = {
   modalResolve: null,
   service: null,
   selectedWan: null,
+  updateInfo: null,
+  updateBusy: false,
+  lastUpdateLog: 0,
 };
 
 function nowTime() {
@@ -240,6 +243,50 @@ function wanFields() {
   };
 }
 
+function fillSsidSelection() {
+  const service = state.service;
+  if (!service) return;
+  const index = Number($('ssidIndex').value || 1);
+  const current = (service.wifi || []).find((w) => w.index === index);
+  $('ssidInput').value = (current && current.ssid) || '';
+  $('ssidPass').value = '';
+}
+
+function renderSsidOptions(service) {
+  const sel = $('ssidIndex');
+  const previous = sel.value || '1';
+  sel.innerHTML = '';
+  const count = Math.max(1, Math.min(8, (service && service.wifiMax) || 1));
+  for (let i = 1; i <= count; i += 1) {
+    const wifi = ((service && service.wifi) || []).find((w) => w.index === i);
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.textContent = `SSID ${i}${wifi && wifi.ssid ? ` — ${wifi.ssid}` : ''}`;
+    sel.appendChild(opt);
+  }
+  sel.value = [...sel.options].some((o) => o.value === previous) ? previous : '1';
+  if (![...sel.options].some((o) => o.value === sel.value)) sel.value = '1';
+  fillSsidSelection();
+  const hint = $('ssidHint');
+  if (service) {
+    hint.textContent = `ONU ini mendukung ${count} SSID yang bisa diubah. Password Wi-Fi wajib diisi ulang karena ONU tidak mengembalikan password lama.`;
+  } else {
+    hint.textContent = 'Password Wi-Fi wajib diisi ulang karena ONU tidak mengembalikan password lama.';
+  }
+}
+
+function applyWanSelection(w) {
+  if (!w) return;
+  $('wanUser').value = w.username || '';
+  $('wanPass').value = '';
+  $('wanVlan').value = w.vlan || '';
+  $('wanPri').value = w.priority || '0';
+  const hint = $('wanHint');
+  if (hint) {
+    hint.textContent = `Form diisi dari ${w.name || 'WAN ' + w.index}. Password PPPoE tidak ditampilkan ONU, jadi dikosongkan. Untuk menambah WAN baru, ubah VLAN/priority lalu Tambah WAN.`;
+  }
+}
+
 function renderService(service) {
   state.service = service || null;
   const wanBox = $('wanSummary');
@@ -282,6 +329,7 @@ function renderService(service) {
 
   if (ssids.length) setChip(ssidChip, 'Terbaca', 'ok');
   else setChip(ssidChip, 'Belum terbaca', 'neutral');
+  renderSsidOptions(service);
   for (const w of service.wans || []) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -293,6 +341,7 @@ function renderService(service) {
     btn.append(title, sub);
     btn.addEventListener('click', () => {
       state.selectedWan = w.index;
+      applyWanSelection(w);
       renderService(state.service);
     });
     list.appendChild(btn);
@@ -474,8 +523,101 @@ async function runRollback() {
   }
 }
 
+function renderUpdateButton() {
+  const btn = $('btnUpdate');
+  if (!btn) return;
+  btn.classList.remove('available');
+  btn.disabled = state.updateBusy;
+  if (state.updateBusy) {
+    btn.textContent = 'Mengupdate…';
+  } else if (state.updateInfo && state.updateInfo.hasUpdate) {
+    btn.textContent = `Update v${state.updateInfo.latestVersion}`;
+    btn.classList.add('available');
+  } else {
+    btn.textContent = 'Cek Update';
+  }
+}
+
+async function checkUpdate(manual = false) {
+  if (state.updateBusy) return;
+  const btn = $('btnUpdate');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Cek Update…';
+  }
+  try {
+    const info = await window.fiberfix.updateCheck();
+    state.updateInfo = info;
+    if (!info.ok) {
+      if (manual) appendLog(`Cek update gagal: ${info.error || 'tidak diketahui'}`);
+      else appendLog('Cek update otomatis gagal (offline/rate limit).');
+    } else if (info.hasUpdate) {
+      appendLog(`Update tersedia: v${info.latestVersion} (terpasang v${info.currentVersion}). Klik tombol Update di kanan atas.`);
+      if (manual) showNote($('checkMsg'), `Update v${info.latestVersion} tersedia. Klik Update di kanan atas untuk memasang otomatis.`, '');
+    } else if (manual) {
+      appendLog(`Aplikasi sudah versi terbaru (v${info.currentVersion}).`);
+      showNote($('checkMsg'), `Aplikasi sudah versi terbaru (v${info.currentVersion}).`, '');
+    }
+  } catch (e) {
+    if (manual) appendLog(`Cek update gagal: ${e.message}`);
+  } finally {
+    renderUpdateButton();
+  }
+}
+
+async function runUpdate() {
+  if (state.updateBusy) return;
+  if (!state.updateInfo || !state.updateInfo.hasUpdate) {
+    await checkUpdate(true);
+    if (!state.updateInfo || !state.updateInfo.hasUpdate) return;
+  }
+  const info = state.updateInfo;
+  if (!info.canInstall) {
+    showNote($('checkMsg'), 'Update otomatis saat ini hanya untuk macOS.', 'warn');
+    return;
+  }
+  const ok = await askConfirm(
+    `Update ke v${info.latestVersion}?`,
+    `Aplikasi akan mengunduh update, memverifikasi SHA-256, lalu menutup dan membuka ulang dirinya dengan versi baru.\n\nUkuran: ${info.asset ? Math.round((info.asset.size || 0) / 1048576) + ' MB' : '-'}.\nSambungan internet ONU tidak terganggu.`,
+    'Update Sekarang'
+  );
+  if (!ok) return;
+  state.updateBusy = true;
+  state.lastUpdateLog = 0;
+  renderUpdateButton();
+  appendLog(`=== Mulai update ke v${info.latestVersion} ===`);
+  try {
+    const res = await window.fiberfix.updateInstall();
+    if (res && res.ok) {
+      appendLog(`Update v${res.latestVersion} siap dipasang di ${res.targetApp}. Aplikasi akan dibuka ulang otomatis.`);
+      setStatus('Update terpasang. Membuka ulang aplikasi…', 'ok');
+    } else {
+      appendLog(`Update gagal: ${(res && res.error) || 'lihat log'}`);
+      setStatus('Update gagal.', 'fail');
+      showNote($('checkMsg'), `Update gagal: ${(res && res.error) || 'lihat log'}`, 'bad');
+    }
+  } catch (e) {
+    appendLog(`ERROR update: ${e.message}`);
+    setStatus('Update gagal.', 'fail');
+  } finally {
+    state.updateBusy = false;
+    renderUpdateButton();
+  }
+}
+
 async function init() {
   window.fiberfix.onLog((msg) => appendLog(msg));
+  window.fiberfix.onUpdateProgress((p) => {
+    if (!p) return;
+    if (p.phase === 'download') {
+      const now = Date.now();
+      if (now - state.lastUpdateLog > 1500 || p.percent === 100) {
+        state.lastUpdateLog = now;
+        appendLog(`Mengunduh update… ${p.percent || 0}%`);
+      }
+    } else if (p.phase === 'verify') appendLog('Memverifikasi checksum SHA-256…');
+    else if (p.phase === 'extract') appendLog('Mengekstrak aplikasi baru…');
+  });
   window.fiberfix.onProgress((p) => {
     if (!p) return;
     if (p.status === 'running') setStatus(`${p.detail || p.step}…`, 'busy');
@@ -484,10 +626,12 @@ async function init() {
   });
 
   $('btnCheck').addEventListener('click', runCheck);
+  $('btnUpdate').addEventListener('click', runUpdate);
   $('btnInstall').addEventListener('click', runInstall);
   $('btnVerify').addEventListener('click', runVerify);
   $('btnRestart').addEventListener('click', runRestart);
   $('btnRollback').addEventListener('click', runRollback);
+  $('ssidIndex').addEventListener('change', fillSsidSelection);
   $('btnInspect').addEventListener('click', () => runService('Cek WAN', (args) => window.fiberfix.inspect(args)));
   $('btnAddWan').addEventListener('click', async () => {
     const wan = wanFields();
@@ -514,9 +658,9 @@ async function init() {
   $('btnSsid').addEventListener('click', async () => {
     const ssid = $('ssidInput').value.trim();
     const wifiPassword = $('ssidPass').value;
-    const ssidIndex = 1;
+    const ssidIndex = Number($('ssidIndex').value || 1);
     if (!ssid || wifiPassword.length < 8) {
-      showNote($('checkMsg'), 'Isi nama SSID 1 dan password Wi-Fi (8–63).', 'bad');
+      showNote($('checkMsg'), `Isi nama SSID ${ssidIndex} dan password Wi-Fi (8–63).`, 'bad');
       return;
     }
     const ok = await askConfirm('Ubah SSID?', `SSID ${ssidIndex} menjadi "${ssid}". Wi-Fi bisa putus sebentar.`, 'Set SSID');
@@ -541,7 +685,7 @@ async function init() {
       wan,
       ssid,
       wifiPassword: $('ssidPass').value,
-      ssidIndex: 1,
+      ssidIndex: Number($('ssidIndex').value || 1),
       patch: true,
     }));
     if (res && res.patch && res.patch.verify) renderVerify(res.patch.verify, res.patch.warnings);
@@ -597,6 +741,8 @@ async function init() {
     appendLog(`ERROR inisialisasi: ${e.message}`);
   }
   updateActionButtons();
+  renderUpdateButton();
+  setTimeout(() => checkUpdate(false), 1200);
 }
 
 document.addEventListener('DOMContentLoaded', init);

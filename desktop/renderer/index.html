@@ -20,7 +20,8 @@
     </div>
     <div class="top-meta">
       <span id="profileBadge" class="chip chip-neutral">Profil: —</span>
-      <span id="versionBadge" class="version">v0.2.1</span>
+      <span id="versionBadge" class="version">v0.3.0</span>
+      <button id="btnUpdate" type="button" class="btn ghost small update-btn" title="Cek update aplikasi">Cek Update</button>
     </div>
   </header>
 
@@ -82,7 +83,7 @@
       <div id="wanList" class="wan-list"></div>
       <div class="form-grid">
         <label class="field"><span>Username PPPoE</span><input id="wanUser" type="text" spellcheck="false" autocomplete="off" /></label>
-        <label class="field"><span>Password PPPoE</span><input id="wanPass" type="password" spellcheck="false" autocomplete="off" /></label>
+        <label class="field"><span>Password PPPoE</span><input id="wanPass" type="password" spellcheck="false" autocomplete="off" placeholder="Tidak ditampilkan ONU" /></label>
         <label class="field"><span>VLAN</span><input id="wanVlan" type="number" min="1" max="4094" inputmode="numeric" /></label>
         <label class="field"><span>Priority</span><input id="wanPri" type="number" min="0" max="7" value="0" inputmode="numeric" /></label>
       </div>
@@ -91,7 +92,7 @@
         <button id="btnAddWan" type="button" class="btn ghost" disabled>Tambah WAN</button>
         <button id="btnDeleteWan" type="button" class="btn ghost" disabled>Hapus WAN</button>
       </div>
-      <p class="hint">Tambah WAN mengikat LAN 1–4 dan SSID 1. Hapus WAN memutus internet pada VLAN itu.</p>
+      <p id="wanHint" class="hint">Input cepat: username, password, VLAN, priority. WAN baru memakai INTERNET / Route / PPPoE, NAT + DNS aktif, MTU 1492, bind LAN 1–4 + SSID 1. Klik WAN untuk mengisi form.</p>
     </section>
 
     <section class="card service-card" aria-labelledby="remoteTitle">
@@ -154,13 +155,14 @@
       </div>
       <div id="ssidSummary" class="service-summary">Belum dibaca.</div>
       <div class="form-grid">
-        <label class="field"><span>SSID 1</span><input id="ssidInput" type="text" maxlength="32" spellcheck="false" autocomplete="off" placeholder="Nama SSID 2.4 GHz utama" /></label>
+        <label class="field"><span>SSID yang diubah</span><select id="ssidIndex"><option value="1">SSID 1</option></select></label>
+        <label class="field"><span>Nama SSID</span><input id="ssidInput" type="text" maxlength="32" spellcheck="false" autocomplete="off" placeholder="Nama SSID" /></label>
         <label class="field"><span>Password Wi-Fi</span><input id="ssidPass" type="password" maxlength="63" spellcheck="false" autocomplete="off" placeholder="Wajib diisi ulang, 8–63" /></label>
       </div>
       <div class="service-actions">
         <button id="btnSsid" type="button" class="btn ghost" disabled>Set SSID</button>
       </div>
-      <p class="hint">Hanya SSID 1 yang didukung. Password Wi-Fi wajib diisi ulang karena ONU tidak mengembalikan password lama.</p>
+      <p id="ssidHint" class="hint">Password Wi-Fi wajib diisi ulang karena ONU tidak mengembalikan password lama.</p>
     </section>
 
     <section id="verifyCard" class="card verify-card hidden" aria-labelledby="verTitle">

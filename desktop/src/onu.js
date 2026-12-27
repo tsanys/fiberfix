@@ -1285,6 +1285,7 @@ function publicSnapshot(snap) {
       authMode: w.authMode,
       enabled: w.enabled,
     })),
+    wifiMax: snap.wifiMax || 1,
     wifiError: snap.wifiError || '',
     summary: snap.summary,
   };
@@ -1591,6 +1592,9 @@ async function setSsidService({ host, adminPassword, profiles, profileId, ssid, 
       const before = await provision.readSnapshot(web);
       if (!before.wifi.length && before.wifiError) {
         throw new Error(`SSID tidak terbaca (${before.wifiError}).`);
+      }
+      if (spec.index > (before.wifiMax || 1)) {
+        throw new Error(`ONU ini hanya mendukung ${before.wifiMax || 1} SSID yang bisa diubah.`);
       }
       emit(`Mengatur SSID ${spec.index} menjadi "${spec.ssid}".`);
       const posted = await provision.setSsid(web, before.token, before.wifi, spec);

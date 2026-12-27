@@ -12,16 +12,16 @@ Alat teknisi untuk memasang patch firewall/remote-management pada ONU FiberHome
 | Produk | Nama | Artefak |
 |---|---|---|
 | Brand | **FiberFix** | — |
-| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.2.1-macOS-arm64.zip` |
-| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.2.1.apk` |
+| Desktop macOS | **FiberFix Desktop** | `FiberFix-Desktop-0.3.0-macOS-arm64.zip` |
+| Android | **FiberFix Teknisi** (`id.fiberfix.teknisi`) | `FiberFix-Teknisi-0.3.0.apk` |
 
 Artefak rilis tersedia di halaman **Releases** repo ini.
 
-## Download v0.2.1
+## Download v0.3.0
 
-- [FiberFix Desktop 0.2.1 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.2.1/FiberFix-Desktop-0.2.1-macOS-arm64.zip)
-- [FiberFix Teknisi 0.2.1 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.2.1/FiberFix-Teknisi-0.2.1.apk)
-- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.2.1/SHA256SUMS.txt)
+- [FiberFix Desktop 0.3.0 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.3.0/FiberFix-Desktop-0.3.0-macOS-arm64.zip)
+- [FiberFix Teknisi 0.3.0 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.3.0/FiberFix-Teknisi-0.3.0.apk)
+- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.3.0/SHA256SUMS.txt)
 
 ## Alur teknisi
 
@@ -29,13 +29,28 @@ Urutan kartu di aplikasi mengikuti alur lapangan:
 
 1. **Cek Modem** — login web admin, baca model/software/hardware/serial, cocokkan
    dengan profil build. Build tak dikenal tidak diizinkan dipatch.
-2. **Cek WAN** — daftar WAN, status PPPoE, IP. Tambah / hapus WAN PPPoE INTERNET route
-   dengan input username, password, VLAN, priority. LAN 1–4 dan SSID 1 diikat otomatis.
+2. **Cek WAN** — daftar WAN, status PPPoE, IP. Klik salah satu WAN untuk mengisi form
+   (username, VLAN, priority; password tidak dibaca dari ONU). Tambah / hapus WAN PPPoE
+   INTERNET route dengan input username, password, VLAN, priority. Default WAN baru:
+   INTERNET / Route / PPPoE, NAT + DNS aktif, MTU 1492, bind LAN 1–4 + SSID 1.
 3. **Akses Remote** — hanya jika PPPoE sudah dapat IP: default route ke WAN itu,
    HTTPS, dan remote control.
 4. **Patch ONU** — Pasang Patch, Verifikasi Rule, Restart ONU, Rollback. Patch ditahan
    jika PPPoE belum dapat IP atau route/HTTPS/remote belum aktif.
-5. **Set SSID** — opsional, terakhir. Ubah SSID 2.4 GHz utama; password Wi-Fi wajib diisi ulang.
+5. **Set SSID** — opsional, terakhir. Daftar SSID mengikuti `MBSSID_MAX` yang didukung
+   ONU (di HG6243C RP2726 saat ini 1 SSID). Jika ONU mendukung lebih dari satu SSID,
+   pilih SSID dari daftar lalu isi nama dan password Wi-Fi baru.
+
+## Update aplikasi
+
+- Aplikasi mengecek rilis terbaru GitHub otomatis saat dibuka. Tombol **Cek Update** di
+  kanan atas berubah menjadi **Update vX.Y.Z** bila ada versi baru.
+- **Desktop macOS**: klik tombol update → konfirmasi → app mengunduh zip, memverifikasi
+  SHA-256, mengganti `.app` (di lokasi saat ini atau `~/Applications` jika lokasi tidak
+  writable), lalu membuka ulang diri sendiri.
+- **Android**: klik tombol update → APK diunduh dan diverifikasi SHA-256 → installer
+  sistem terbuka; cukup setujui install (Android mewajibkan konfirmasi ini).
+  Jika belum diizinkan, aplikasi membuka pengaturan "Install unknown apps".
 
 ## Isi repo
 
@@ -50,7 +65,7 @@ docs/TECHNICAL.md                     # catatan teknis singkat
 
 ## Pemakaian teknisi — macOS
 
-1. Unduh `FiberFix-Desktop-0.2.1-macOS-arm64.zip`, ekstrak, buka
+1. Unduh `FiberFix-Desktop-0.3.0-macOS-arm64.zip`, ekstrak, buka
    `FiberFix Desktop.app`. Karena unsigned/ad-hoc: klik kanan → **Open**, atau:
    ```sh
    xattr -dr com.apple.quarantine "/Applications/FiberFix Desktop.app"
@@ -61,7 +76,7 @@ docs/TECHNICAL.md                     # catatan teknis singkat
 
 ## Pemakaian teknisi — Android
 
-1. Install `FiberFix-Teknisi-0.2.1.apk` (izinkan install dari sumber tidak
+1. Install `FiberFix-Teknisi-0.3.0.apk` (izinkan install dari sumber tidak
    dikenal).
 2. Sambungkan HP ke Wi-Fi/LAN ONU.
 3. Ikuti kartu berurutan: **1. Cek Modem** → **2. Cek WAN** → **3. Akses Remote**

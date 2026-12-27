@@ -3,6 +3,7 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const onu = require('./src/onu');
+const updater = require('./src/updater');
 
 const APP_ROOT = __dirname;
 let mainWindow = null;
@@ -76,6 +77,24 @@ ipcMain.handle('fiberfix:info', () => ({
 }));
 
 ipcMain.handle('fiberfix:profiles', () => safeProfiles());
+
+ipcMain.handle('fiberfix:updateCheck', async () => updater.checkForUpdate(app.getVersion()));
+
+ipcMain.handle('fiberfix:updateInstall', async (event) => {
+  const progress = (p) => {
+    if (!event.sender.isDestroyed()) event.sender.send('fiberfix:updateProgress', p);
+  };
+  try {
+    const info = await updater.checkForUpdate(app.getVersion());
+    if (!info.ok) return { ok: false, error: info.error || 'Gagal cek update.' };
+    if (!info.hasUpdate) return { ok: false, error: `Aplikasi sudah versi terbaru (v${info.currentVersion}).` };
+    const res = await updater.installUpdate(info, progress);
+    setTimeout(() => app.quit(), 900);
+    return { ok: true, latestVersion: info.latestVersion, targetApp: res.targetApp, willRestart: res.willRestart };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
 
 ipcMain.handle('fiberfix:check', async (event, args) => {
   const { log, progress } = emitter(event);

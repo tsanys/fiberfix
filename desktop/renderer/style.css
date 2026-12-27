@@ -102,6 +102,28 @@ body {
   border-radius: 999px;
 }
 
+.update-btn {
+  height: 32px;
+  padding: 0 12px;
+  color: #f5f2e8;
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.update-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.update-btn.available {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #1a1a1a;
+}
+
+.update-btn.available:hover:not(:disabled) {
+  background: #dd7d1f;
+}
+
 main {
   padding: 22px 28px 30px;
   max-width: 1180px;
@@ -173,7 +195,8 @@ main {
 
 .field.grow { flex: 1; min-width: 260px; }
 
-.field input {
+.field input,
+.field select {
   height: 40px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
@@ -188,7 +211,8 @@ main {
 
 #hostInput { width: 180px; }
 
-.field input:focus {
+.field input:focus,
+.field select:focus {
   border-color: var(--teal);
   box-shadow: 0 0 0 3px rgba(15, 107, 92, 0.14);
 }

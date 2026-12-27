@@ -52,6 +52,7 @@ public class Provision {
         public String token = "";
         public boolean pppoeUp;
         public boolean remoteReady;
+        public int wifiMax = 1;
         public Wan active;
 
         String routeNameOfActive() {
@@ -154,6 +155,12 @@ public class Provision {
         try {
             FiberFixEngine.Resp wifi = postGoform(web, "/goform/wirelessGetSecurity", "n/a&x-csrftoken=" + enc(token), "http://" + host + "/wireless/security.asp");
             if (wifi.status == 200) snap.wifi = parseWifi(wifi.body);
+        } catch (Exception ignored) {
+        }
+        try {
+            FiberFixEngine.Resp secPage = web.getPage("/wireless/security.asp", "http://" + host + "/tomenu.html");
+            int max = parseInt(jsAssign(secPage.body, "MBSSID_MAX"), 1);
+            if (max >= 1) snap.wifiMax = Math.min(8, max);
         } catch (Exception ignored) {
         }
         for (Wan w : snap.wans) {
@@ -344,7 +351,7 @@ public class Provision {
         String name = ssid == null ? "" : ssid.trim();
         if (name.isEmpty()) throw new IllegalArgumentException("Nama SSID wajib diisi.");
         if (name.length() > 32) throw new IllegalArgumentException("SSID maksimal 32 karakter.");
-        if (index != 1) throw new IllegalArgumentException("Pada build ini hanya SSID 1 (2.4 GHz) yang bisa diubah.");
+        if (index < 1 || index > 8) throw new IllegalArgumentException("Index SSID tidak valid.");
         if (wifiPassword == null || wifiPassword.length() < 8 || wifiPassword.length() > 63) {
             throw new IllegalArgumentException("Password Wi-Fi wajib diisi (8–63). ONU tidak mengembalikan password lama.");
         }
@@ -497,6 +504,7 @@ public class Provision {
         try {
             web.login(profile.loginUser, password);
             Snapshot snap = read(web);
+            if (index > snap.wifiMax) throw new IllegalArgumentException("ONU ini hanya mendukung " + snap.wifiMax + " SSID yang bisa diubah.");
             if (log != null) log.log("Mengatur SSID " + index + " menjadi \"" + name.trim() + "\".");
             setSsid(web, snap, index, name, wifiPassword);
             try { Thread.sleep(1200); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }

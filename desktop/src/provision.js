@@ -320,6 +320,7 @@ async function readSnapshot(web) {
   const wans = mergeWan(config, state, jsAssign(statePage.body, 'wan_gateway_bufftemp'));
   let wifi = [];
   let wifiError = '';
+  let wifiMax = 1;
   try {
     const wifiRes = await postAjax(web, '/goform/wirelessGetSecurity', token);
     if (wifiRes.status === 200) wifi = parseWifiBody(wifiRes.body);
@@ -327,12 +328,20 @@ async function readSnapshot(web) {
   } catch (e) {
     wifiError = e.message;
   }
+  try {
+    const secPage = await web.getPage('/wireless/security.asp', `http://${web.host}/tomenu.html`);
+    const max = parseInt(jsAssign(secPage.body, 'MBSSID_MAX'), 10);
+    if (Number.isFinite(max) && max >= 1) wifiMax = Math.min(8, max);
+  } catch (_) {
+    /* older pages: assume primary SSID only */
+  }
   const snapshot = {
     wans,
     route: parseRoute(routePage.body),
     httpsEnabled: parseHttps(httpsPage.body),
     remoteEnabled: parseRemote(rcPage.body),
     wifi,
+    wifiMax,
     wifiError,
     token,
   };
@@ -364,7 +373,7 @@ function validateSsid(input) {
   if (!password || password.length < 8 || password.length > 63) {
     throw new Error('Password Wi-Fi wajib diisi (8–63). ONU tidak mengembalikan password lama, jadi harus dikirim ulang.');
   }
-  if (index !== 1) throw new Error('Pada build ini hanya SSID 1 (2.4 GHz) yang bisa diubah.');
+  if (!Number.isInteger(index) || index < 1 || index > 8) throw new Error('Index SSID tidak valid.');
   return { ssid, password, index };
 }
 

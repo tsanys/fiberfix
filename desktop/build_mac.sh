@@ -16,7 +16,7 @@ npx electron-packager . "FiberFix Desktop" \
     --extra-resource=../profiles \
     --extra-resource=../hooks \
     --app-bundle-id=id.fiberfix.desktop \
-    --app-version=0.2.1 \
+    --app-version=0.3.0 \
     --darwin-dark-mode-support
 
 APP="dist/FiberFix Desktop-darwin-${ARCH}/FiberFix Desktop.app"
@@ -25,7 +25,7 @@ cp -f assets/icon.icns "$APP/Contents/Resources/electron.icns"
 # Ad-hoc sign after modifying the bundle
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
 
-ZIP="dist/FiberFix Desktop-0.2.1-macOS-${ARCH}.zip"
+ZIP="dist/FiberFix Desktop-0.3.0-macOS-${ARCH}.zip"
 rm -f "$ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 echo "OK: $APP"
