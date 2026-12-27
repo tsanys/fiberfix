@@ -1,0 +1,17 @@
+# Desktop
+node_modules/
+dist/
+*.zip
+
+# Android
+.gradle/
+build/
+app/build/
+local.properties
+keystore.properties
+*.jks
+*.apk
+
+# OS / editor
+.DS_Store
+*.log

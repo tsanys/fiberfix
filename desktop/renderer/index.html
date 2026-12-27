@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';" />
+  <title>FiberFix Desktop</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <span>F</span><span>F</span>
+      </div>
+      <div>
+        <h1>FiberFix <em>Desktop</em></h1>
+        <p>Alat teknisi pemasangan patch ONU FiberHome</p>
+      </div>
+    </div>
+    <div class="top-meta">
+      <span id="profileBadge" class="chip chip-neutral">Profil: —</span>
+      <span id="versionBadge" class="version">v0.1.0</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card connection-card" aria-labelledby="connTitle">
+      <div class="card-head">
+        <div>
+          <h2 id="connTitle">Koneksi ONU</h2>
+          <p class="sub">Sambungkan laptop ke LAN / Wi-Fi ONU sebelum memulai.</p>
+        </div>
+      </div>
+      <div class="connection-grid">
+        <label class="field">
+          <span>IP ONU</span>
+          <input id="hostInput" type="text" value="192.168.1.1" spellcheck="false" autocomplete="off" />
+        </label>
+        <label class="field grow">
+          <span>Password Admin</span>
+          <div class="input-row">
+            <input id="passInput" type="password" spellcheck="false" autocomplete="off" placeholder="Password admin ONU" />
+            <button id="btnDefaultPass" type="button" class="btn ghost small" title="Isi password default profil">Default</button>
+          </div>
+        </label>
+        <button id="btnCheck" type="button" class="btn primary">
+          <span class="btn-label">Cek Modem</span>
+        </button>
+      </div>
+      <div id="checkMsg" class="inline-note hidden"></div>
+    </section>
+
+    <div class="two-col">
+      <section class="card device-card" aria-labelledby="devTitle">
+        <div class="card-head">
+          <div>
+            <h2 id="devTitle">Informasi Perangkat</h2>
+            <p class="sub">Terbaca otomatis setelah Cek Modem.</p>
+          </div>
+          <span id="compatChip" class="chip chip-neutral">Belum dicek</span>
+        </div>
+        <dl class="info-grid">
+          <div><dt>Model</dt><dd id="infoModel">—</dd></div>
+          <div><dt>Software</dt><dd id="infoSoftware">—</dd></div>
+          <div><dt>Hardware</dt><dd id="infoHardware">—</dd></div>
+          <div><dt>Serial / ONT ID</dt><dd id="infoSerial">—</dd></div>
+          <div><dt>PON Type</dt><dd id="infoPon">—</dd></div>
+          <div><dt>Status ONU</dt><dd id="infoState">—</dd></div>
+        </dl>
+        <div id="compatNote" class="inline-note hidden"></div>
+      </section>
+
+      <section class="card action-card" aria-labelledby="actTitle">
+        <div class="card-head">
+          <div>
+            <h2 id="actTitle">Tindakan</h2>
+            <p class="sub">Pasang, cek, atau rollback patch firewall.</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btnInstall" type="button" class="btn action install" disabled>
+            <span class="action-title">1. Pasang Patch</span>
+            <span class="action-sub">Backup &amp; pasang hook ip-up</span>
+          </button>
+          <button id="btnVerify" type="button" class="btn action" disabled>
+            <span class="action-title">2. Verifikasi Rule</span>
+            <span class="action-sub">Cek rule web ANI, WAN ACL, TR-069</span>
+          </button>
+          <button id="btnRestart" type="button" class="btn action" disabled>
+            <span class="action-title">Restart ONU</span>
+            <span class="action-sub">Reboot ONU lewat web admin</span>
+          </button>
+          <button id="btnRollback" type="button" class="btn action danger" disabled>
+            <span class="action-title">Rollback</span>
+            <span class="action-sub">Kembalikan ip-up bawaan</span>
+          </button>
+        </div>
+        <div class="status-line">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusText">Siap.</span>
+        </div>
+      </section>
+    </div>
+
+    <section id="verifyCard" class="card verify-card hidden" aria-labelledby="verTitle">
+      <div class="card-head">
+        <div>
+          <h2 id="verTitle">Hasil Verifikasi</h2>
+          <p class="sub">Pemeriksaan rule firewall dan hook di dalam ONU.</p>
+        </div>
+        <span id="verifyChip" class="chip chip-neutral">—</span>
+      </div>
+      <ul id="verifyList" class="check-list"></ul>
+      <div id="warningBox" class="inline-note warn hidden"></div>
+    </section>
+
+    <section class="card log-card" aria-labelledby="logTitle">
+      <div class="card-head">
+        <div>
+          <h2 id="logTitle">Log Proses</h2>
+        </div>
+        <div class="log-actions">
+          <button id="btnCopyLog" type="button" class="btn ghost small">Copy</button>
+          <button id="btnClearLog" type="button" class="btn ghost small">Clear</button>
+        </div>
+      </div>
+      <pre id="logBox" class="log-box" aria-live="polite"></pre>
+    </section>
+  </main>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <h3 id="modalTitle">Konfirmasi</h3>
+      <p id="modalBody"></p>
+      <div class="modal-actions">
+        <button id="modalCancel" type="button" class="btn ghost">Batal</button>
+        <button id="modalOk" type="button" class="btn primary">Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

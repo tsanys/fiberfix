@@ -1,0 +1,34 @@
+{
+  "id": "hg6243c_rp2726",
+  "displayName": "FiberHome HG6243C (RP2726)",
+  "models": ["HG6243C"],
+  "softwarePatterns": ["RP2726", "SIPRP2726", "WKE2.094.287", "WKE2.094.289", "WKE2.094.325", "WKE2.094.278A11"],
+  "hookFile": "hg6243c_rp2726.ip-up.hook",
+  "factoryHookFile": "hg6243c_rp2726.factory.ip-up",
+  "hookMd5": "8e6812e40b11d1cbc39e3f840e381b76",
+  "aclOffset": 16022,
+  "aclLength": 355,
+  "bootstrap": {
+    "debugPort": 27,
+    "debugIface": "br+",
+    "markerFile": "root_debug",
+    "configFile": "fiberfix.config",
+    "configUploadPath": "/goform/cfg_upload",
+    "configUploadField": "userfile",
+    "configReferer": "/management/cfg_updown.asp",
+    "rebootTimeoutMs": 160000
+  },
+  "web": {
+    "loginUser": "admin",
+    "defaultAdminPassword": "%0|F?H@f!berhO3e",
+    "telnetPage": "/fiberhome/telnet_enable.asp",
+    "setTelnetPath": "/goform/setTelnetEnable",
+    "deviceInfoPage": "/state/deviceInfor.asp"
+  },
+  "verify": {
+    "webAniChain": "input_ext_access_web_ani",
+    "wanAclChain": "input_ext_ds_acl",
+    "tr069Chain": "input_tr069_access",
+    "tr069Port": 7547
+  }
+}

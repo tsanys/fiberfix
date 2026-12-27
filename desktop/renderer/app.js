@@ -1,0 +1,430 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  profiles: [],
+  profileId: null,
+  device: null,
+  checkOk: false,
+  busy: false,
+  modalResolve: null,
+};
+
+function nowTime() {
+  const d = new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, '0')).join(':');
+}
+
+function appendLog(msg) {
+  const box = $('logBox');
+  box.textContent += `[${nowTime()}] ${msg}\n`;
+  box.scrollTop = box.scrollHeight;
+}
+
+function setStatus(text, kind = '') {
+  $('statusText').textContent = text;
+  const dot = $('statusDot');
+  dot.className = 'dot' + (kind ? ` ${kind}` : '');
+}
+
+function setBusy(busy, label) {
+  state.busy = busy;
+  const disableAll = busy;
+  $('btnCheck').disabled = disableAll;
+  $('btnDefaultPass').disabled = disableAll;
+  $('hostInput').disabled = disableAll;
+  $('passInput').disabled = disableAll;
+  $('btnInstall').disabled = disableAll || !canInstall();
+  $('btnVerify').disabled = disableAll || !canOperate();
+  $('btnRestart').disabled = disableAll || !canOperate();
+  $('btnRollback').disabled = disableAll || !canOperate();
+  if (busy) setStatus(label || 'Sedang bekerja…', 'busy');
+}
+
+function canOperate() {
+  return state.checkOk && !!state.profileId && !!state.device;
+}
+
+function canInstall() {
+  return canOperate();
+}
+
+function activeProfile() {
+  return state.profiles.find((p) => p.id === state.profileId) || state.profiles[0] || null;
+}
+
+function updateProfileBadge() {
+  const p = activeProfile();
+  const badge = $('profileBadge');
+  if (p) {
+    badge.textContent = `Profil: ${p.displayName}`;
+    badge.className = 'chip chip-ok';
+  } else {
+    badge.textContent = 'Profil: —';
+    badge.className = 'chip chip-neutral';
+  }
+}
+
+function setChip(el, text, kind) {
+  el.textContent = text;
+  el.className = `chip chip-${kind}`;
+}
+
+function showNote(el, text, kind = '') {
+  el.classList.remove('hidden', 'warn', 'bad');
+  if (kind === 'warn') el.classList.add('warn');
+  if (kind === 'bad') el.classList.add('bad');
+  el.textContent = text;
+}
+
+function hideNote(el) {
+  el.classList.add('hidden');
+}
+
+function updateActionButtons() {
+  const busy = state.busy;
+  $('btnInstall').disabled = busy || !canInstall();
+  $('btnVerify').disabled = busy || !canOperate();
+  $('btnRestart').disabled = busy || !canOperate();
+  $('btnRollback').disabled = busy || !canOperate();
+}
+
+function renderDevice(device, profileId, profileName) {
+  state.device = device || null;
+  state.profileId = profileId || null;
+  $('infoModel').textContent = (device && device.model) || '—';
+  $('infoSoftware').textContent = (device && device.software) || '—';
+  $('infoHardware').textContent = (device && device.hardware) || '—';
+  $('infoSerial').textContent = (device && device.serial) || '—';
+  $('infoPon').textContent = (device && device.ponType) || '—';
+  $('infoState').textContent = (device && device.onuState) || '—';
+
+  const chip = $('compatChip');
+  const note = $('compatNote');
+  if (profileId) {
+    setChip(chip, 'Didukung', 'ok');
+    showNote(note, `Profil cocok: ${profileName}. Patch siap dipasang.`);
+  } else {
+    setChip(chip, 'Belum didukung', 'fail');
+    showNote(
+      note,
+      'Build ini belum ada di daftar profil FiberFix. Jangan pasang patch; catat model/software lalu tambahkan profil setelah diuji.',
+      'bad'
+    );
+  }
+  updateProfileBadge();
+  updateActionButtons();
+}
+
+function renderVerify(verify, warnings) {
+  const card = $('verifyCard');
+  if (!verify) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  const chip = $('verifyChip');
+  setChip(chip, verify.ok ? 'Semua OK' : 'Perlu perhatian', verify.ok ? 'ok' : 'fail');
+  const list = $('verifyList');
+  list.innerHTML = '';
+  for (const c of verify.checks || []) {
+    const li = document.createElement('li');
+    li.className = c.ok ? 'ok' : 'fail';
+    const mark = document.createElement('span');
+    mark.className = `mark ${c.ok ? 'ok' : 'fail'}`;
+    mark.textContent = c.ok ? '✓' : '!';
+    const box = document.createElement('div');
+    box.className = 'check-text';
+    const label = document.createElement('div');
+    label.className = 'label';
+    label.textContent = c.label;
+    const detail = document.createElement('div');
+    detail.className = 'detail';
+    detail.textContent = c.detail;
+    box.append(label, detail);
+    li.append(mark, box);
+    list.appendChild(li);
+  }
+  const warnBox = $('warningBox');
+  if (warnings && warnings.length) {
+    showNote(warnBox, warnings.join('\n'), 'warn');
+  } else {
+    warnBox.classList.add('hidden');
+  }
+}
+
+function askConfirm(title, body, okLabel = 'Lanjutkan') {
+  return new Promise((resolve) => {
+    $('modalTitle').textContent = title;
+    $('modalBody').textContent = body;
+    $('modalOk').textContent = okLabel;
+    $('modal').classList.remove('hidden');
+    state.modalResolve = (val) => {
+      $('modal').classList.add('hidden');
+      state.modalResolve = null;
+      resolve(val);
+    };
+  });
+}
+
+function currentConnection() {
+  const host = $('hostInput').value.trim() || '192.168.1.1';
+  const adminPassword = $('passInput').value;
+  return { host, adminPassword };
+}
+
+async function runCheck() {
+  if (state.busy) return;
+  const { host, adminPassword } = currentConnection();
+  if (!adminPassword) {
+    showNote($('checkMsg'), 'Isi password admin ONU terlebih dahulu.', 'bad');
+    return;
+  }
+  hideNote($('checkMsg'));
+  state.checkOk = false;
+  state.profileId = null;
+  state.device = null;
+  renderVerify(null);
+  setBusy(true, 'Menghubungi ONU…');
+  appendLog(`=== Mulai Cek Modem ${host} ===`);
+  try {
+    const res = await window.fiberfix.check({ host, adminPassword });
+    if (res.ok) {
+      renderDevice(res.device, res.profileId, res.profileName);
+      if (res.profileId) {
+        state.checkOk = true;
+        showNote(
+          $('checkMsg'),
+          `Terhubung. ${res.device.model || 'ONU'} terdeteksi dengan profil ${res.profileName}.`,
+          ''
+        );
+        setStatus('Modem siap. Pilih Pasang Patch untuk mulai.', 'ok');
+      } else {
+        showNote(
+          $('checkMsg'),
+          'Terhubung, tetapi build ONU belum dikenali profil FiberFix. Patch tidak diizinkan.',
+          'bad'
+        );
+        setStatus('Build belum didukung.', 'fail');
+      }
+    } else {
+      showNote($('checkMsg'), res.error || 'Gagal mengecek modem.', 'bad');
+      setStatus('Cek modem gagal.', 'fail');
+    }
+  } catch (e) {
+    showNote($('checkMsg'), `Error: ${e.message}`, 'bad');
+    setStatus('Cek modem gagal.', 'fail');
+    appendLog(`ERROR: ${e.message}`);
+  } finally {
+    setBusy(false);
+    updateActionButtons();
+  }
+}
+
+async function runInstall() {
+  if (state.busy || !canInstall()) return;
+  const { host, adminPassword } = currentConnection();
+  const profile = activeProfile();
+  const device = state.device;
+  const ok = await askConfirm(
+    'Pasang Patch FiberFix?',
+    `Perangkat: ${device.model || '?'} / ${device.software || '?'}\nSerial: ${device.serial || '?'}\nProfil: ${profile.displayName}\n\n` +
+      'Aplikasi akan login admin, mengunggah bootstrap, dan ONU akan REBOOT otomatis (±1–2 menit). Setelah online kembali, aplikasi memasang hook final /fhconf/ppp/ip-up, menjalankan hook, memverifikasi rule, lalu menutup akses debug secara otomatis.',
+    'Pasang Patch'
+  );
+  if (!ok) return;
+  state.checkOk = true;
+  renderVerify(null);
+  setBusy(true, 'Memasang patch…');
+  appendLog('=== Mulai Pasang Patch ===');
+  try {
+    const res = await window.fiberfix.install({ host, adminPassword, profileId: profile.id });
+    if (res.warnings && res.warnings.length) {
+      showNote($('warningBox'), res.warnings.join('\n'), 'warn');
+      $('verifyCard').classList.remove('hidden');
+    }
+    if (res.verify) renderVerify(res.verify, res.warnings);
+    if (res.ok) {
+      setStatus('Patch terpasang dan semua rule terverifikasi.', 'ok');
+      showNote($('checkMsg'), 'Patch berhasil dipasang. Disarankan reboot ONU sekali untuk uji persistensi.', '');
+      appendLog('=== Pemasangan selesai: SUKSES ===');
+    } else {
+      setStatus('Pemasangan gagal. Periksa log.', 'fail');
+      showNote($('checkMsg'), `Pemasangan gagal: ${res.error || 'lihat log'}`, 'bad');
+      appendLog('=== Pemasangan selesai: GAGAL ===');
+    }
+    if (res.warnings && res.warnings.length) {
+      appendLog(`Peringatan cleanup: ${res.warnings.join(' | ')}`);
+    }
+  } catch (e) {
+    setStatus('Pemasangan gagal.', 'fail');
+    showNote($('checkMsg'), `Error: ${e.message}`, 'bad');
+    appendLog(`ERROR: ${e.message}`);
+  } finally {
+    setBusy(false);
+    updateActionButtons();
+  }
+}
+
+async function runVerify() {
+  if (state.busy || !canOperate()) return;
+  const { host, adminPassword } = currentConnection();
+  const profile = activeProfile();
+  const ok = await askConfirm(
+    'Verifikasi Rule?',
+    `Verifikasi akan memasang ulang hook final lewat bootstrap sementara dan ONU akan REBOOT otomatis (±1–2 menit).\n\nProfil: ${profile.displayName}\nLanjutkan?`,
+    'Verifikasi'
+  );
+  if (!ok) return;
+  setBusy(true, 'Memverifikasi rule…');
+  appendLog('=== Mulai Verifikasi Rule ===');
+  try {
+    const res = await window.fiberfix.verify({ host, adminPassword, profileId: profile.id });
+    if (res.verify) renderVerify(res.verify, res.warnings);
+    if (res.ok) {
+      setStatus('Verifikasi selesai: semua rule OK.', 'ok');
+      showNote($('checkMsg'), 'Semua rule firewall dan hook terverifikasi.', '');
+    } else {
+      setStatus('Verifikasi menemukan masalah.', 'fail');
+      showNote($('checkMsg'), res.error || 'Ada rule yang belum sesuai. Lihat Hasil Verifikasi.', 'bad');
+    }
+  } catch (e) {
+    setStatus('Verifikasi gagal.', 'fail');
+    appendLog(`ERROR: ${e.message}`);
+  } finally {
+    setBusy(false);
+    updateActionButtons();
+  }
+}
+
+async function runRestart() {
+  if (state.busy || !canOperate()) return;
+  const { host, adminPassword } = currentConnection();
+  const ok = await askConfirm(
+    'Restart ONU?',
+    `ONU di ${host} akan di-reboot lewat web admin.\nKoneksi internet & Wi-Fi akan terputus sementara (±1–2 menit).\n\nLanjutkan?`,
+    'Restart'
+  );
+  if (!ok) return;
+  setBusy(true, 'Mengirim perintah restart…');
+  appendLog('=== Mulai Restart ONU ===');
+  try {
+    const res = await window.fiberfix.reboot({ host, adminPassword });
+    if (res.ok) {
+      setStatus('ONU berhasil di-restart dan sudah online kembali.', 'ok');
+      showNote($('checkMsg'), 'Restart selesai. Web ONU sudah tersedia kembali.', '');
+      appendLog('=== Restart ONU selesai: SUKSES ===');
+    } else {
+      setStatus('Restart ONU gagal.', 'fail');
+      showNote($('checkMsg'), res.error || 'Restart gagal, lihat log.', 'bad');
+      appendLog('=== Restart ONU: GAGAL ===');
+    }
+  } catch (e) {
+    setStatus('Restart ONU gagal.', 'fail');
+    appendLog(`ERROR: ${e.message}`);
+  } finally {
+    setBusy(false);
+    updateActionButtons();
+  }
+}
+
+async function runRollback() {
+  if (state.busy || !canOperate()) return;
+  const { host, adminPassword } = currentConnection();
+  const profile = activeProfile();
+  const ok = await askConfirm(
+    'Rollback ke hook bawaan?',
+    `Hook /fhconf/ppp/ip-up akan dikembalikan ke bawaan pabrik (${profile.displayName}) dan ONU akan REBOOT otomatis (±1–2 menit).\nRule firewall yang sudah terpasang akan hilang setelah reboot.\n\nLanjutkan?`,
+    'Rollback'
+  );
+  if (!ok) return;
+  setBusy(true, 'Melakukan rollback…');
+  appendLog('=== Mulai Rollback ===');
+  try {
+    const res = await window.fiberfix.rollback({ host, adminPassword, profileId: profile.id });
+    if (res.ok) {
+      renderVerify(null);
+      setStatus('Rollback selesai. Reboot ONU untuk reset rule.', 'ok');
+      showNote($('checkMsg'), 'Hook bawaan sudah dikembalikan. Reboot ONU sekali agar rule lama bersih.', '');
+    } else {
+      setStatus('Rollback gagal.', 'fail');
+      showNote($('checkMsg'), res.error || 'Rollback gagal, lihat log.', 'bad');
+    }
+  } catch (e) {
+    setStatus('Rollback gagal.', 'fail');
+    appendLog(`ERROR: ${e.message}`);
+  } finally {
+    setBusy(false);
+    updateActionButtons();
+  }
+}
+
+async function init() {
+  window.fiberfix.onLog((msg) => appendLog(msg));
+  window.fiberfix.onProgress((p) => {
+    if (!p) return;
+    if (p.status === 'running') setStatus(`${p.detail || p.step}…`, 'busy');
+    else if (p.status === 'ok') setStatus(p.detail || 'OK', 'ok');
+    else if (p.status === 'fail') setStatus(p.detail || 'Gagal', 'fail');
+  });
+
+  $('btnCheck').addEventListener('click', runCheck);
+  $('btnInstall').addEventListener('click', runInstall);
+  $('btnVerify').addEventListener('click', runVerify);
+  $('btnRestart').addEventListener('click', runRestart);
+  $('btnRollback').addEventListener('click', runRollback);
+  $('btnDefaultPass').addEventListener('click', () => {
+    const p = activeProfile();
+    if (p && p.defaultAdminPassword) {
+      $('passInput').value = p.defaultAdminPassword;
+      showNote($('checkMsg'), `Password default ${p.displayName} diisi.`, '');
+    }
+  });
+  $('passInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') runCheck();
+  });
+  $('hostInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') runCheck();
+  });
+  $('btnCopyLog').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('logBox').textContent);
+      setStatus('Log disalin ke clipboard.', 'ok');
+    } catch (_) {
+      setStatus('Gagal menyalin log.', 'fail');
+    }
+  });
+  $('btnClearLog').addEventListener('click', () => {
+    $('logBox').textContent = '';
+  });
+  $('modalCancel').addEventListener('click', () => {
+    if (state.modalResolve) state.modalResolve(false);
+  });
+  $('modalOk').addEventListener('click', () => {
+    if (state.modalResolve) state.modalResolve(true);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.modalResolve) state.modalResolve(false);
+  });
+
+  try {
+    const info = await window.fiberfix.info();
+    $('versionBadge').textContent = `v${info.version}`;
+    state.profiles = await window.fiberfix.profiles();
+    if (state.profiles.length) {
+      state.profileId = state.profiles[0].id;
+      $('passInput').value = state.profiles[0].defaultAdminPassword || '';
+      updateProfileBadge();
+      appendLog(`FiberFix Desktop v${info.version} siap. Profil tersedia: ${state.profiles.map((p) => p.displayName).join(', ')}`);
+      appendLog('Hubungkan laptop ke LAN/Wi-Fi ONU, pastikan password admin benar, lalu klik Cek Modem.');
+    } else {
+      appendLog('Tidak ada profil build yang ditemukan.');
+    }
+  } catch (e) {
+    appendLog(`ERROR inisialisasi: ${e.message}`);
+  }
+  updateActionButtons();
+}
+
+document.addEventListener('DOMContentLoaded', init);

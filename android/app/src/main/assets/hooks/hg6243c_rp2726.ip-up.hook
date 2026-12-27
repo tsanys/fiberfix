@@ -1,0 +1,85 @@
+#!/bin/sh
+# HG6243C persistent PPPoE hook: re-apply WAN remote-management / ACL rules
+# on every WAN connect / IP change. Stored in /fhconf/ppp/ip-up (writable config partition).
+
+PATH=/bin:/sbin:/usr/bin:/usr/sbin:/fhrom/bin
+export PATH
+IFACE="$1"
+[ -n "$IFACE" ] || IFACE="ppp0"
+LOG=/fhconf/ipup_hook.log
+exec >>"$LOG" 2>&1
+echo "=== $(date) ip-up iface=$IFACE ==="
+
+# 1) Remote Control (WAN web/telnet ANI) from /fhconf/local_access_ctrl
+LAC=/fhconf/local_access_ctrl
+if [ -f "$LAC" ]; then
+    web=$(sed -n 's/^web_ani_enable=//p' "$LAC" | head -n 1 | tr -d '\r')
+    tport=$(sed -n 's/^web_service_port=//p' "$LAC" | head -n 1 | tr -d '\r')
+    teln=$(sed -n 's/^telnet_ani_enable=//p' "$LAC" | head -n 1 | tr -d '\r')
+    case "$tport" in ''|*[!0-9]*) tport=80 ;; esac
+    if iptables -S input_ext_access_web_ani >/dev/null 2>&1; then
+        if [ "$web" = "1" ]; then
+            iptables -C input_ext_access_web_ani ! -i br0 -p tcp --dport "$tport" -j ACCEPT 2>/dev/null || \
+                iptables -A input_ext_access_web_ani ! -i br0 -p tcp --dport "$tport" -j ACCEPT
+            iptables -C input_ext_access_web_ani ! -i br0 -p tcp --dport 443 -j ACCEPT 2>/dev/null || \
+                iptables -A input_ext_access_web_ani ! -i br0 -p tcp --dport 443 -j ACCEPT
+        fi
+    fi
+    if [ "$teln" = "1" ] && iptables -S input_ext_access_telnet_ani >/dev/null 2>&1; then
+        iptables -C input_ext_access_telnet_ani ! -i br+ -p tcp --dport 23 -j ACCEPT 2>/dev/null || \
+            iptables -A input_ext_access_telnet_ani ! -i br+ -p tcp --dport 23 -j ACCEPT
+    fi
+fi
+
+# 2) WAN ACL multipro list stored in /fhconf/l3_advance.dat
+#    List starts at file offset 16022 (0x3e96): [0]=acl_ctl [1]=flags [2]=count
+#    Entries are 22 bytes: active,ftp,http,telnet,icmp,mask,ip[16]
+L3=/fhconf/l3_advance.dat
+if [ -f "$L3" ] && iptables -S input_ext_ds_acl >/dev/null 2>&1; then
+    dd if="$L3" bs=1 skip=16022 count=355 2>/dev/null | hexdump -v -e '1/1 "%u "' | awk '
+    function addrule(rule, cmd) {
+        cmd = "iptables -C input_ext_ds_acl " rule " 2>/dev/null || iptables -A input_ext_ds_acl " rule
+        system(cmd)
+    }
+    { for (i = 1; i <= NF; i++) b[n++] = $i }
+    END {
+        if (n < 3) exit
+        acl = b[0]; cnt = b[2]
+        if (acl != 1) exit
+        for (i = 0; i < cnt; i++) {
+            o = 3 + i * 22
+            if (o + 21 >= n) break
+            active = b[o]; ftp = b[o+1]; http = b[o+2]; tel = b[o+3]; icmp = b[o+4]; mask = b[o+5]
+            if (active != 1) continue
+            ip = ""
+            for (j = 6; j < 22; j++) { c = b[o+j]; if (c == 0) break; ip = ip sprintf("%c", c) }
+            if (ip ~ /[^0-9.]/) continue
+            src = ""
+            if (ip != "" && ip != "0.0.0.0") src = " -s " ip "/" mask
+            if (http == 1) { addrule(src " -p tcp --dport 80 -j ACCEPT"); addrule(src " -p tcp --dport 443 -j ACCEPT") }
+            if (ftp == 1) addrule(src " -p tcp --dport 21 -j ACCEPT")
+            if (tel == 1) addrule(src " -p tcp --dport 23 -j ACCEPT")
+            if (icmp == 1) addrule(src " -p icmp --icmp-type 8 -j ACCEPT")
+        }
+        addrule("! -i tel0 -j DROP")
+    }'
+fi
+
+# Ensure ACL chains are reachable from input_ext_acl
+if iptables -S input_ext_acl >/dev/null 2>&1; then
+    iptables -C input_ext_acl -i "$IFACE" -j input_ext_ds_acl 2>/dev/null || \
+        iptables -A input_ext_acl -i "$IFACE" -j input_ext_ds_acl
+    iptables -C input_ext_acl -i br0 -j input_ext_us_acl 2>/dev/null || \
+        iptables -A input_ext_acl -i br0 -j input_ext_us_acl
+fi
+
+# 3) TR-069 ACS connection-request management access on the active WAN interface
+ACS_PORT=$(sed -n 's/^acs_port=//p' /fhconf/l3_acs_connect_port 2>/dev/null | head -n 1 | tr -d '\r')
+case "$ACS_PORT" in ''|*[!0-9]*) ACS_PORT=7547 ;; esac
+if iptables -S input_tr069_access >/dev/null 2>&1; then
+    iptables -C input_tr069_access -i "$IFACE" -p tcp --dport "$ACS_PORT" -j ACCEPT 2>/dev/null || \
+        iptables -I input_tr069_access -i "$IFACE" -p tcp --dport "$ACS_PORT" -j ACCEPT
+fi
+# Keep /fhconf/l3_TR069_ifname in sync (fixed 32-byte records, NUL padded)
+printf 'tr069_wan=%s\n' "$IFACE" | dd of=/fhconf/l3_TR069_ifname bs=32 count=1 conv=sync 2>/dev/null
+exit 0
