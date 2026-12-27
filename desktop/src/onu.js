@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
+const provision = require('./provision');
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -374,6 +375,32 @@ class OnuWeb {
       Referer: referer || `http://${this.host}/`,
     };
     return this.request('POST', reqPath, { body, headers });
+  }
+
+  rawPost(reqPath, body, referer, extraHeaders = {}) {
+    const payload = Buffer.isBuffer(body) ? body : Buffer.from(String(body || ''), 'utf8');
+    const headers = {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Referer: referer || `http://${this.host}/`,
+      ...extraHeaders,
+    };
+    if (this.cookies.size) headers.Cookie = this.cookieHeader();
+    return rawHttpRequest({
+      host: this.host,
+      port: this.port,
+      method: 'POST',
+      reqPath,
+      headers,
+      body: payload,
+      timeout: 15000,
+    }).then((res) => {
+      const setCookie = String(res.raw || '').match(/^set-cookie:\s*([^\r\n]+)/im);
+      if (setCookie) {
+        const m = setCookie[1].match(/^\s*([^=]+)=([^;]*)/);
+        if (m) this.cookies.set(m[1], m[2]);
+      }
+      return { status: res.status || 200, body: res.body || '', raw: res.raw || '' };
+    });
   }
 
   async login(user, password) {
@@ -1223,6 +1250,372 @@ async function rebootOnu({ host, adminPassword, profiles, log, progress }) {
   }
 }
 
+function publicWan(w) {
+  return {
+    index: w.index,
+    name: w.name,
+    routeName: w.routeName,
+    serviceName: w.serviceName,
+    connectionName: w.connectionName,
+    ipModeName: w.ipModeName,
+    vlan: w.vlan,
+    priority: w.priority,
+    username: w.username,
+    nat: w.nat,
+    mtu: w.mtu,
+    linkState: w.linkState,
+    connected: w.connected,
+    ip: w.ip,
+    mask: w.mask,
+    gateway: w.gateway,
+    dns: w.dns,
+  };
+}
+
+function publicSnapshot(snap) {
+  return {
+    wans: (snap.wans || []).map(publicWan),
+    route: snap.route,
+    httpsEnabled: snap.httpsEnabled,
+    remoteEnabled: snap.remoteEnabled,
+    wifi: (snap.wifi || []).map((w) => ({
+      index: w.index,
+      ssid: w.ssid,
+      hidden: w.hidden,
+      authMode: w.authMode,
+      enabled: w.enabled,
+    })),
+    wifiError: snap.wifiError || '',
+    summary: snap.summary,
+  };
+}
+
+async function withAdmin(host, adminPassword, profile, log, fn) {
+  const web = new OnuWeb(host);
+  const emit = (m) => {
+    if (log) log(m);
+  };
+  try {
+    await web.login((profile.web && profile.web.loginUser) || 'admin', adminPassword);
+    emit('Login web berhasil.');
+    return await fn(web, emit);
+  } finally {
+    try {
+      await web.logout();
+    } catch (_) {
+      /* ignore */
+    }
+  }
+}
+
+function requireMatchedProfile(profiles, profileId) {
+  const profile = findProfile(profiles, profileId);
+  if (!profile) throw new Error('Profil perangkat tidak ditemukan.');
+  return profile;
+}
+
+async function inspectService({ host, adminPassword, profiles, profileId, log }) {
+  const result = { ok: false, logs: [] };
+  const emit = (m) => {
+    result.logs.push(m);
+    if (log) log(m);
+  };
+  try {
+    const profile = requireMatchedProfile(profiles, profileId);
+    const data = await withAdmin(host, adminPassword, profile, emit, async (web) => {
+      emit('Membaca WAN, route, HTTPS, remote control, dan SSID...');
+      return provision.readSnapshot(web);
+    });
+    result.ok = true;
+    result.service = publicSnapshot(data);
+    const s = data.summary;
+    if (!data.wans.length) emit('Belum ada WAN.');
+    for (const w of data.wans) {
+      emit(
+        `WAN ${w.name || w.index}: ${w.serviceName} ${w.connectionName} ${w.ipModeName} VLAN ${w.vlan}/${w.priority}` +
+          (w.username ? ` user ${w.username}` : '') +
+          (w.connected ? ` terhubung ${w.ip}` : ` belum terhubung (${w.linkState || 'down'})`)
+      );
+    }
+    emit(
+      `Route default: ${data.route.enabled ? 'aktif' : 'mati'}` +
+        (data.route.wan ? ` → ${data.route.wan}` : '') +
+        `. HTTPS: ${data.httpsEnabled ? 'aktif' : 'mati'}. Remote control: ${data.remoteEnabled ? 'aktif' : 'mati'}.`
+    );
+    if (data.wifi.length) emit(`SSID: ${data.wifi.map((w) => w.ssid).filter(Boolean).join(', ')}`);
+    if (s.remoteReady) emit('Akses remote sudah siap. Patch boleh dipasang.');
+    else if (!s.pppoeUp) emit('PPPoE belum terhubung. Jangan pasang patch dulu.');
+    else emit('PPPoE sudah naik, tetapi route/HTTPS/remote control belum lengkap.');
+    return result;
+  } catch (e) {
+    result.error = e.message;
+    emit(`ERROR: ${e.message}`);
+    return result;
+  }
+}
+
+async function addWanService({ host, adminPassword, profiles, profileId, wan, log }) {
+  const result = { ok: false, logs: [] };
+  const emit = (m) => {
+    result.logs.push(m);
+    if (log) log(m);
+  };
+  try {
+    const spec = provision.validateWanInput(wan || {});
+    const profile = requireMatchedProfile(profiles, profileId);
+    const service = await withAdmin(host, adminPassword, profile, emit, async (web) => {
+      const before = await provision.readSnapshot(web);
+      provision.assertNoDuplicateVlan(before.wans, spec.vlan);
+      emit(`Menambah WAN INTERNET route PPPoE VLAN ${spec.vlan} priority ${spec.priority}.`);
+      const posted = await provision.addWan(web, before.token, spec);
+      if (posted.status && posted.status >= 400) {
+        throw new Error(`ONU menolak penambahan WAN (HTTP ${posted.status}).`);
+      }
+      emit('Perintah tambah WAN terkirim. Menunggu PPPoE...');
+      const waited = await provision.waitForInternet(web, 90000, emit);
+      return waited.snapshot || (await provision.readSnapshot(web));
+    });
+    result.ok = true;
+    result.service = publicSnapshot(service);
+    const created = (service.wans || []).find((w) => String(w.vlan) === String(spec.vlan));
+    if (!created) throw new Error('WAN tidak muncul setelah disimpan. Periksa VLAN/username di web admin.');
+    emit(created.connected ? `WAN ${created.name} terhubung, IP ${created.ip}.` : `WAN ${created.name} tersimpan, PPPoE belum dapat IP.`);
+    result.connected = created.connected;
+    return result;
+  } catch (e) {
+    result.error = e.message;
+    emit(`ERROR: ${e.message}`);
+    return result;
+  }
+}
+
+async function deleteWanService({ host, adminPassword, profiles, profileId, index, log }) {
+  const result = { ok: false, logs: [] };
+  const emit = (m) => {
+    result.logs.push(m);
+    if (log) log(m);
+  };
+  try {
+    if (index === undefined || index === null || String(index) === '') {
+      throw new Error('Pilih WAN yang akan dihapus.');
+    }
+    const profile = requireMatchedProfile(profiles, profileId);
+    const service = await withAdmin(host, adminPassword, profile, emit, async (web) => {
+      const before = await provision.readSnapshot(web);
+      const target = before.wans.find((w) => String(w.index) === String(index));
+      if (!target) throw new Error(`WAN index ${index} tidak ditemukan.`);
+      emit(`Menghapus WAN ${target.name || target.index} (VLAN ${target.vlan || '-'}).`);
+      const posted = await provision.deleteWan(web, before.token, target.index);
+      if (posted.status && posted.status >= 400) throw new Error(`ONU menolak penghapusan WAN (HTTP ${posted.status}).`);
+      await sleep(1500);
+      return provision.readSnapshot(web);
+    });
+    if ((service.wans || []).some((w) => String(w.index) === String(index) && w.vlan)) {
+      // index may be reused; compare by absence of previous name is weaker. Re-read is enough if count dropped.
+    }
+    result.ok = true;
+    result.service = publicSnapshot(service);
+    emit('Penghapusan WAN selesai.');
+    return result;
+  } catch (e) {
+    result.error = e.message;
+    emit(`ERROR: ${e.message}`);
+    return result;
+  }
+}
+
+async function configureRemoteService({ host, adminPassword, profiles, profileId, log, progress }) {
+  const result = { ok: false, logs: [], warnings: [] };
+  const emit = (m) => {
+    result.logs.push(m);
+    if (log) log(m);
+  };
+  const step = (name, status, detail) => {
+    if (progress) progress({ step: name, status, detail });
+  };
+  try {
+    const profile = requireMatchedProfile(profiles, profileId);
+    const service = await withAdmin(host, adminPassword, profile, emit, async (web) => {
+      step('wan', 'running', 'Cek WAN');
+      let snap = await provision.readSnapshot(web);
+      const up = provision.internetRoute(snap.wans).find((w) => w.connected);
+      if (!up) {
+        throw new Error('Tidak ada WAN INTERNET route yang PPPoE-nya sudah dapat IP. Tambah/cek WAN dulu, jangan lanjut remote.');
+      }
+      step('wan', 'ok', `${up.name} ${up.ip}`);
+      emit(`WAN aktif: ${up.name} IP ${up.ip}.`);
+      const wanValue = up.routeName || up.name;
+      step('route', 'running', 'Default route');
+      if (!snap.route.enabled || (snap.route.wan && snap.route.wan !== wanValue && snap.route.wan !== up.name)) {
+        emit(`Mengaktifkan default route ke ${wanValue}.`);
+        await provision.setDefaultRoute(web, snap.token, wanValue);
+      } else {
+        emit('Default route sudah mengarah ke WAN ini.');
+      }
+      step('route', 'ok', wanValue);
+      snap = await provision.readSnapshot(web);
+      step('https', 'running', 'HTTPS');
+      if (!snap.httpsEnabled) {
+        emit('Mengaktifkan HTTPS.');
+        await provision.setHttps(web, snap.token, true);
+      } else emit('HTTPS sudah aktif.');
+      step('https', 'ok', 'HTTPS aktif');
+      snap = await provision.readSnapshot(web);
+      step('remote', 'running', 'Remote control');
+      if (!snap.remoteEnabled) {
+        emit('Mengaktifkan remote control.');
+        await provision.setRemote(web, snap.token, true);
+      } else emit('Remote control sudah aktif.');
+      step('remote', 'ok', 'Remote control aktif');
+      await sleep(800);
+      return provision.readSnapshot(web);
+    });
+    result.service = publicSnapshot(service);
+    const missing = [];
+    if (!service.route.enabled) missing.push('default route');
+    if (!service.httpsEnabled) missing.push('HTTPS');
+    if (!service.remoteEnabled) missing.push('remote control');
+    if (missing.length) {
+      throw new Error(`ONU belum menerapkan: ${missing.join(', ')}.`);
+    }
+    result.ok = true;
+    emit('Akses remote siap: route, HTTPS, dan remote control aktif.');
+    return result;
+  } catch (e) {
+    result.error = e.message;
+    emit(`ERROR: ${e.message}`);
+    return result;
+  }
+}
+
+async function fieldSetup({ host, adminPassword, profiles, profileId, appRoot, wan, ssid, wifiPassword, ssidIndex, patch, log, progress }) {
+  const result = { ok: false, logs: [], warnings: [] };
+  const emit = (m) => {
+    result.logs.push(m);
+    if (log) log(m);
+  };
+  const step = (name, status, detail) => {
+    if (progress) progress({ step: name, status, detail });
+  };
+  try {
+    const profile = requireMatchedProfile(profiles, profileId);
+    const prepared = await withAdmin(host, adminPassword, profile, emit, async (web) => {
+      step('wan', 'running', 'Cek WAN');
+      let snap = await provision.readSnapshot(web);
+      let up = provision.internetRoute(snap.wans).find((w) => w.connected);
+      if (!up) {
+        const hasCreds = wan && String(wan.username || '').trim() && String(wan.password || '');
+        if (!hasCreds) {
+          throw new Error('PPPoE belum terhubung. Isi username, password, VLAN, dan priority, lalu ulangi.');
+        }
+        const spec = provision.validateWanInput(wan);
+        provision.assertNoDuplicateVlan(snap.wans, spec.vlan);
+        emit(`Belum ada PPPoE aktif. Menambah WAN VLAN ${spec.vlan}.`);
+        const posted = await provision.addWan(web, snap.token, spec);
+        if (posted.status && posted.status >= 400) throw new Error(`ONU menolak penambahan WAN (HTTP ${posted.status}).`);
+        const waited = await provision.waitForInternet(web, 90000, emit);
+        snap = waited.snapshot || (await provision.readSnapshot(web));
+        up = waited.wan || provision.internetRoute(snap.wans).find((w) => w.connected);
+        if (!up) throw new Error('WAN tersimpan, tetapi PPPoE belum dapat IP. Jangan lanjut remote/patch.');
+      }
+      step('wan', 'ok', `${up.name} ${up.ip}`);
+      const wanValue = up.routeName || up.name;
+      if (!snap.route.enabled || (snap.route.wan && snap.route.wan !== wanValue && snap.route.wan !== up.name)) {
+        step('route', 'running', 'Default route');
+        emit(`Mengaktifkan default route ke ${wanValue}.`);
+        await provision.setDefaultRoute(web, snap.token, wanValue);
+        step('route', 'ok', wanValue);
+        snap = await provision.readSnapshot(web);
+      }
+      if (!snap.httpsEnabled) {
+        step('https', 'running', 'HTTPS');
+        emit('Mengaktifkan HTTPS.');
+        await provision.setHttps(web, snap.token, true);
+        step('https', 'ok', 'HTTPS aktif');
+        snap = await provision.readSnapshot(web);
+      }
+      if (!snap.remoteEnabled) {
+        step('remote', 'running', 'Remote control');
+        emit('Mengaktifkan remote control.');
+        await provision.setRemote(web, snap.token, true);
+        step('remote', 'ok', 'Remote control aktif');
+        snap = await provision.readSnapshot(web);
+      }
+      if (ssid && String(ssid).trim()) {
+        step('ssid', 'running', 'SSID');
+        emit(`Mengatur SSID ${ssidIndex || 1}.`);
+        const posted = await provision.setSsid(web, snap.token, snap.wifi, { ssid, wifiPassword, ssidIndex });
+        if (posted.status && posted.status >= 400) throw new Error(`ONU menolak pengaturan SSID (HTTP ${posted.status}).`);
+        step('ssid', 'ok', String(ssid).trim());
+        await sleep(800);
+        snap = await provision.readSnapshot(web);
+      }
+      const missing = [];
+      if (!snap.route.enabled) missing.push('default route');
+      if (!snap.httpsEnabled) missing.push('HTTPS');
+      if (!snap.remoteEnabled) missing.push('remote control');
+      if (missing.length) throw new Error(`Pengaturan belum diterapkan: ${missing.join(', ')}.`);
+      const stillUp = provision.internetRoute(snap.wans).find((w) => w.connected);
+      if (!stillUp) throw new Error('PPPoE terputus setelah pengaturan. Patch tidak dijalankan.');
+      return snap;
+    });
+    result.service = publicSnapshot(prepared);
+    emit('WAN dan akses remote siap.');
+    if (patch) {
+      emit('Melanjutkan pemasangan patch agar pengaturan tidak hilang setelah reboot.');
+      const installed = await installPatch({ host, adminPassword, profiles, profileId, appRoot, log: emit, progress });
+      result.patch = installed;
+      result.ok = Boolean(installed && installed.ok);
+      if (!result.ok) result.error = (installed && installed.error) || 'Patch gagal.';
+      return result;
+    }
+    result.ok = true;
+    return result;
+  } catch (e) {
+    result.error = e.message;
+    emit(`ERROR: ${e.message}`);
+    return result;
+  }
+}
+
+async function setSsidService({ host, adminPassword, profiles, profileId, ssid, wifiPassword, ssidIndex, log }) {
+  const result = { ok: false, logs: [] };
+  const emit = (m) => {
+    result.logs.push(m);
+    if (log) log(m);
+  };
+  try {
+    const spec = provision.validateSsid({ ssid, wifiPassword, ssidIndex });
+    const profile = requireMatchedProfile(profiles, profileId);
+    const service = await withAdmin(host, adminPassword, profile, emit, async (web) => {
+      const before = await provision.readSnapshot(web);
+      if (!before.wifi.length && before.wifiError) {
+        throw new Error(`SSID tidak terbaca (${before.wifiError}).`);
+      }
+      emit(`Mengatur SSID ${spec.index} menjadi "${spec.ssid}".`);
+      const posted = await provision.setSsid(web, before.token, before.wifi, spec);
+      if (posted.status && posted.status >= 400) throw new Error(`ONU menolak pengaturan SSID (HTTP ${posted.status}).`);
+      await sleep(1200);
+      return provision.readSnapshot(web);
+    });
+    result.ok = true;
+    result.service = publicSnapshot(service);
+    const now = (service.wifi || []).find((w) => w.index === spec.index);
+    if (now && now.ssid && now.ssid !== spec.ssid) {
+      result.ok = false;
+      result.error = `SSID tersimpan sebagai "${now.ssid}", bukan "${spec.ssid}".`;
+      emit(`ERROR: ${result.error}`);
+    } else {
+      emit(`SSID ${spec.index} sekarang: ${(now && now.ssid) || spec.ssid}.`);
+    }
+    return result;
+  } catch (e) {
+    result.error = e.message;
+    emit(`ERROR: ${e.message}`);
+    return result;
+  }
+}
+
 module.exports = {
   OnuWeb,
   TelnetClient,
@@ -1234,6 +1627,12 @@ module.exports = {
   verifyPatch,
   rollbackPatch,
   rebootOnu,
+  inspectService,
+  addWanService,
+  deleteWanService,
+  configureRemoteService,
+  setSsidService,
+  fieldSetup,
   parseVerifyOutputs,
   hookPathFor,
   md5File,

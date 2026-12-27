@@ -15,12 +15,12 @@
       </div>
       <div>
         <h1>FiberFix <em>Desktop</em></h1>
-        <p>Alat teknisi pemasangan patch ONU FiberHome</p>
+        <p>WAN, akses remote, dan patch ONU FiberHome</p>
       </div>
     </div>
     <div class="top-meta">
       <span id="profileBadge" class="chip chip-neutral">Profil: —</span>
-      <span id="versionBadge" class="version">v0.1.0</span>
+      <span id="versionBadge" class="version">v0.2.0</span>
     </div>
   </header>
 
@@ -102,6 +102,37 @@
         </div>
       </section>
     </div>
+
+    <section class="card service-card" aria-labelledby="svcTitle">
+      <div class="card-head">
+        <div>
+          <h2 id="svcTitle">WAN &amp; Akses Remote</h2>
+          <p class="sub">Pastikan PPPoE naik, arahkan route, nyalakan HTTPS dan remote control, baru pasang patch.</p>
+        </div>
+        <span id="remoteChip" class="chip chip-neutral">Belum dicek</span>
+      </div>
+      <div id="serviceSummary" class="service-summary">Belum dibaca. Klik Cek Layanan setelah Cek Modem.</div>
+      <div id="wanList" class="wan-list"></div>
+      <div class="form-grid">
+        <label class="field"><span>Username PPPoE</span><input id="wanUser" type="text" spellcheck="false" autocomplete="off" /></label>
+        <label class="field"><span>Password PPPoE</span><input id="wanPass" type="password" spellcheck="false" autocomplete="off" /></label>
+        <label class="field"><span>VLAN</span><input id="wanVlan" type="number" min="1" max="4094" inputmode="numeric" /></label>
+        <label class="field"><span>Priority</span><input id="wanPri" type="number" min="0" max="7" value="0" inputmode="numeric" /></label>
+      </div>
+      <div class="form-grid">
+        <label class="field"><span>SSID 1 (opsional)</span><input id="ssidInput" type="text" maxlength="32" spellcheck="false" autocomplete="off" placeholder="Hanya SSID 2.4 GHz utama" /></label>
+        <label class="field"><span>Password Wi-Fi</span><input id="ssidPass" type="password" maxlength="63" spellcheck="false" autocomplete="off" placeholder="Wajib jika SSID diubah, 8–63" /></label>
+      </div>
+      <div class="service-actions">
+        <button id="btnInspect" type="button" class="btn ghost" disabled>Cek Layanan</button>
+        <button id="btnAddWan" type="button" class="btn ghost" disabled>Tambah WAN</button>
+        <button id="btnDeleteWan" type="button" class="btn ghost" disabled>Hapus WAN</button>
+        <button id="btnRemote" type="button" class="btn ghost" disabled>Siapkan Remote</button>
+        <button id="btnSsid" type="button" class="btn ghost" disabled>Set SSID</button>
+        <button id="btnField" type="button" class="btn primary" disabled>Siapkan &amp; Patch</button>
+      </div>
+      <p class="hint">Tambah WAN mengikat LAN 1–4 dan SSID 1. Hapus WAN memutus internet VLAN itu. Ubah SSID hanya untuk SSID 1 dan wajib mengisi ulang password Wi-Fi. Siapkan &amp; Patch menolak lanjut jika PPPoE belum dapat IP.</p>
+    </section>
 
     <section id="verifyCard" class="card verify-card hidden" aria-labelledby="verTitle">
       <div class="card-head">

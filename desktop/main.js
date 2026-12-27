@@ -134,6 +134,32 @@ ipcMain.handle('fiberfix:rollback', async (event, args) => {
   });
 });
 
+function serviceArgs(event, args) {
+  const { log, progress } = emitter(event);
+  return {
+    host: args.host,
+    adminPassword: args.adminPassword,
+    profiles: profiles(),
+    profileId: args.profileId,
+    appRoot: APP_ROOT,
+    log,
+    progress,
+    wan: args.wan,
+    index: args.index,
+    ssid: args.ssid,
+    wifiPassword: args.wifiPassword,
+    ssidIndex: args.ssidIndex,
+    patch: args.patch,
+  };
+}
+
+ipcMain.handle('fiberfix:inspect', async (event, args) => onu.inspectService(serviceArgs(event, args)));
+ipcMain.handle('fiberfix:addWan', async (event, args) => onu.addWanService(serviceArgs(event, args)));
+ipcMain.handle('fiberfix:deleteWan', async (event, args) => onu.deleteWanService(serviceArgs(event, args)));
+ipcMain.handle('fiberfix:remote', async (event, args) => onu.configureRemoteService(serviceArgs(event, args)));
+ipcMain.handle('fiberfix:ssid', async (event, args) => onu.setSsidService(serviceArgs(event, args)));
+ipcMain.handle('fiberfix:field', async (event, args) => onu.fieldSetup(serviceArgs(event, args)));
+
 ipcMain.handle('fiberfix:reboot', async (event, args) => {
   const { log, progress } = emitter(event);
   return onu.rebootOnu({

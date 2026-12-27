@@ -9,6 +9,8 @@ const state = {
   checkOk: false,
   busy: false,
   modalResolve: null,
+  service: null,
+  selectedWan: null,
 };
 
 function nowTime() {
@@ -39,6 +41,9 @@ function setBusy(busy, label) {
   $('btnVerify').disabled = disableAll || !canOperate();
   $('btnRestart').disabled = disableAll || !canOperate();
   $('btnRollback').disabled = disableAll || !canOperate();
+  for (const id of ['btnInspect', 'btnAddWan', 'btnDeleteWan', 'btnRemote', 'btnSsid', 'btnField']) {
+    $(id).disabled = disableAll || !canOperate();
+  }
   if (busy) setStatus(label || 'Sedang bekerja…', 'busy');
 }
 
@@ -88,6 +93,10 @@ function updateActionButtons() {
   $('btnVerify').disabled = busy || !canOperate();
   $('btnRestart').disabled = busy || !canOperate();
   $('btnRollback').disabled = busy || !canOperate();
+  const op = !busy && canOperate();
+  for (const id of ['btnInspect', 'btnAddWan', 'btnDeleteWan', 'btnRemote', 'btnSsid', 'btnField']) {
+    $(id).disabled = !op;
+  }
 }
 
 function renderDevice(device, profileId, profileName) {
@@ -222,15 +231,104 @@ async function runCheck() {
   }
 }
 
+function wanFields() {
+  return {
+    username: $('wanUser').value.trim(),
+    password: $('wanPass').value,
+    vlan: $('wanVlan').value.trim(),
+    priority: $('wanPri').value.trim() || '0',
+  };
+}
+
+function renderService(service) {
+  state.service = service || null;
+  const box = $('serviceSummary');
+  const chip = $('remoteChip');
+  const list = $('wanList');
+  list.innerHTML = '';
+  if (!service) {
+    box.textContent = 'Belum dibaca.';
+    setChip(chip, 'Belum dicek', 'neutral');
+    return;
+  }
+  const s = service.summary || {};
+  const lines = [
+    `WAN internet: ${s.hasInternetWan ? 'ada' : 'belum ada'}`,
+    `PPPoE: ${s.pppoeUp ? `terhubung ${s.activeWan.ip}` : 'belum dapat IP'}`,
+    `Route: ${service.route && service.route.enabled ? `aktif → ${service.route.wan || '-'}` : 'mati'}`,
+    `HTTPS: ${service.httpsEnabled ? 'aktif' : 'mati'}`,
+    `Remote control: ${service.remoteEnabled ? 'aktif' : 'mati'}`,
+  ];
+  if (service.wifi && service.wifi.length) {
+    lines.push(`SSID: ${service.wifi.map((w) => w.ssid).filter(Boolean).join(', ')}`);
+  }
+  box.textContent = lines.join('\n');
+  if (s.remoteReady) setChip(chip, 'Siap patch', 'ok');
+  else if (s.pppoeUp) setChip(chip, 'Remote belum', 'warn');
+  else setChip(chip, 'PPPoE turun', 'fail');
+  for (const w of service.wans || []) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'wan-row' + (state.selectedWan === w.index ? ' selected' : '');
+    const title = document.createElement('strong');
+    title.textContent = `${w.name || 'WAN ' + w.index} · ${w.connected ? w.ip : w.linkState || 'down'}`;
+    const sub = document.createElement('span');
+    sub.textContent = `${w.serviceName} ${w.connectionName} ${w.ipModeName} VLAN ${w.vlan}/${w.priority}` + (w.username ? ` · ${w.username}` : '');
+    btn.append(title, sub);
+    btn.addEventListener('click', () => {
+      state.selectedWan = w.index;
+      renderService(state.service);
+    });
+    list.appendChild(btn);
+  }
+}
+
+async function runService(label, fn) {
+  if (state.busy || !canOperate()) return null;
+  const { host, adminPassword } = currentConnection();
+  setBusy(true, label);
+  appendLog(`=== ${label} ===`);
+  try {
+    const res = await fn({ host, adminPassword, profileId: state.profileId });
+    if (res && res.service) renderService(res.service);
+    if (res && res.ok) setStatus(`${label} selesai.`, 'ok');
+    else {
+      setStatus(`${label} gagal.`, 'fail');
+      showNote($('checkMsg'), (res && res.error) || 'Gagal. Lihat log.', 'bad');
+    }
+    return res;
+  } catch (e) {
+    setStatus(`${label} gagal.`, 'fail');
+    appendLog(`ERROR: ${e.message}`);
+    showNote($('checkMsg'), e.message, 'bad');
+    return null;
+  } finally {
+    setBusy(false);
+    updateActionButtons();
+  }
+}
+
 async function runInstall() {
   if (state.busy || !canInstall()) return;
   const { host, adminPassword } = currentConnection();
   const profile = activeProfile();
   const device = state.device;
+  if (!state.service || !state.service.summary || !state.service.summary.remoteReady) {
+    const looked = await runService('Cek kesiapan remote', (args) => window.fiberfix.inspect(args));
+    if (!looked || !looked.ok || !looked.service || !looked.service.summary || !looked.service.summary.remoteReady) {
+      showNote(
+        $('checkMsg'),
+        'Patch ditahan. PPPoE harus sudah dapat IP, dan route, HTTPS, serta remote control harus aktif. Jalankan Siapkan Remote dulu.',
+        'bad'
+      );
+      setStatus('Patch ditahan: akses remote belum siap.', 'fail');
+      return;
+    }
+  }
   const ok = await askConfirm(
     'Pasang Patch FiberFix?',
     `Perangkat: ${device.model || '?'} / ${device.software || '?'}\nSerial: ${device.serial || '?'}\nProfil: ${profile.displayName}\n\n` +
-      'Aplikasi akan login admin, mengunggah bootstrap, dan ONU akan REBOOT otomatis (±1–2 menit). Setelah online kembali, aplikasi memasang hook final /fhconf/ppp/ip-up, menjalankan hook, memverifikasi rule, lalu menutup akses debug secara otomatis.',
+      'Akses remote sudah siap. Aplikasi akan login admin, mengunggah bootstrap, dan ONU akan REBOOT otomatis (±1–2 menit). Setelah online kembali, hook final dipasang supaya pengaturan remote tidak hilang.',
     'Pasang Patch'
   );
   if (!ok) return;
@@ -374,6 +472,64 @@ async function init() {
   $('btnVerify').addEventListener('click', runVerify);
   $('btnRestart').addEventListener('click', runRestart);
   $('btnRollback').addEventListener('click', runRollback);
+  $('btnInspect').addEventListener('click', () => runService('Cek Layanan', (args) => window.fiberfix.inspect(args)));
+  $('btnAddWan').addEventListener('click', async () => {
+    const wan = wanFields();
+    const ok = await askConfirm('Tambah WAN PPPoE?', `VLAN ${wan.vlan || '-'} priority ${wan.priority}, user ${wan.username || '-'}. LAN 1–4 dan SSID 1 akan diikat ke WAN ini.`, 'Tambah');
+    if (!ok) return;
+    await runService('Tambah WAN', (args) => window.fiberfix.addWan({ ...args, wan }));
+  });
+  $('btnDeleteWan').addEventListener('click', async () => {
+    if (!state.selectedWan) {
+      showNote($('checkMsg'), 'Pilih WAN di daftar dulu.', 'bad');
+      return;
+    }
+    const ok = await askConfirm('Hapus WAN?', `WAN index ${state.selectedWan} akan dihapus. Internet pada VLAN itu terputus.`, 'Hapus');
+    if (!ok) return;
+    const index = state.selectedWan;
+    await runService('Hapus WAN', (args) => window.fiberfix.deleteWan({ ...args, index }));
+    state.selectedWan = null;
+  });
+  $('btnRemote').addEventListener('click', async () => {
+    const ok = await askConfirm('Siapkan akses remote?', 'Default route diarahkan ke WAN PPPoE yang sedang dapat IP, lalu HTTPS dan remote control diaktifkan. Tidak me-reboot ONU.', 'Siapkan');
+    if (!ok) return;
+    await runService('Siapkan Remote', (args) => window.fiberfix.remote(args));
+  });
+  $('btnSsid').addEventListener('click', async () => {
+    const ssid = $('ssidInput').value.trim();
+    const wifiPassword = $('ssidPass').value;
+    const ssidIndex = 1;
+    if (!ssid || wifiPassword.length < 8) {
+      showNote($('checkMsg'), 'Isi nama SSID 1 dan password Wi-Fi (8–63).', 'bad');
+      return;
+    }
+    const ok = await askConfirm('Ubah SSID?', `SSID ${ssidIndex} menjadi "${ssid}". Wi-Fi bisa putus sebentar.`, 'Set SSID');
+    if (!ok) return;
+    await runService('Set SSID', (args) => window.fiberfix.ssid({ ...args, ssid, wifiPassword, ssidIndex }));
+  });
+  $('btnField').addEventListener('click', async () => {
+    const wan = wanFields();
+    const ssid = $('ssidInput').value.trim();
+    if (ssid && $('ssidPass').value.length < 8) {
+      showNote($('checkMsg'), 'SSID diisi, tetapi password Wi-Fi belum 8–63 karakter.', 'bad');
+      return;
+    }
+    const ok = await askConfirm(
+      'Siapkan lalu pasang patch?',
+      'Jika PPPoE belum naik, WAN baru dibuat dari isian username/VLAN. Lalu route, HTTPS, dan remote control diaktifkan. ONU REBOOT saat patch dipasang.',
+      'Lanjutkan'
+    );
+    if (!ok) return;
+    const res = await runService('Siapkan & Patch', (args) => window.fiberfix.field({
+      ...args,
+      wan,
+      ssid,
+      wifiPassword: $('ssidPass').value,
+      ssidIndex: 1,
+      patch: true,
+    }));
+    if (res && res.patch && res.patch.verify) renderVerify(res.patch.verify, res.patch.warnings);
+  });
   $('btnDefaultPass').addEventListener('click', () => {
     const p = activeProfile();
     if (p && p.defaultAdminPassword) {

@@ -32,6 +32,10 @@ const progress = (p) => console.log(`[progress] ${p.step} ${p.status}: ${p.detai
     res = await onu.rollbackPatch({ host, adminPassword: password, profiles, profileId: profiles[0].id, appRoot: APP_ROOT, log, progress });
   } else if (cmd === 'reboot') {
     res = await onu.rebootOnu({ host, adminPassword: password, profiles, appRoot: APP_ROOT, log, progress });
+  } else if (cmd === 'inspect') {
+    res = await onu.inspectService({ host, adminPassword: password, profiles, profileId: profiles[0].id, log });
+  } else if (cmd === 'remote') {
+    res = await onu.configureRemoteService({ host, adminPassword: password, profiles, profileId: profiles[0].id, log, progress });
   } else {
     console.error('unknown command');
     process.exit(2);

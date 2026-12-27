@@ -10,6 +10,12 @@ contextBridge.exposeInMainWorld('fiberfix', {
   verify: (args) => ipcRenderer.invoke('fiberfix:verify', args),
   rollback: (args) => ipcRenderer.invoke('fiberfix:rollback', args),
   reboot: (args) => ipcRenderer.invoke('fiberfix:reboot', args),
+  inspect: (args) => ipcRenderer.invoke('fiberfix:inspect', args),
+  addWan: (args) => ipcRenderer.invoke('fiberfix:addWan', args),
+  deleteWan: (args) => ipcRenderer.invoke('fiberfix:deleteWan', args),
+  remote: (args) => ipcRenderer.invoke('fiberfix:remote', args),
+  ssid: (args) => ipcRenderer.invoke('fiberfix:ssid', args),
+  field: (args) => ipcRenderer.invoke('fiberfix:field', args),
   onLog: (cb) => {
     const listener = (_event, msg) => cb(msg);
     ipcRenderer.on('fiberfix:log', listener);

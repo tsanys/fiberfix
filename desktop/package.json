@@ -1,14 +1,14 @@
 {
   "name": "fiberfix-desktop",
   "productName": "FiberFix Desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "FiberFix Desktop - alat teknisi untuk memasang patch ONU FiberHome",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "package:mac": "electron-packager . \"FiberFix Desktop\" --platform=darwin --arch=arm64 --out=dist --overwrite --asar --extra-resource=../profiles --extra-resource=../hooks --icon=assets/icon.icns --app-bundle-id=id.fiberfix.desktop --app-version=0.1.0 --darwin-dark-mode-support",
-    "package:win": "electron-packager . \"FiberFix Desktop\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --extra-resource=../profiles --extra-resource=../hooks --app-bundle-id=id.fiberfix.desktop --app-version=0.1.0"
+    "package:mac": "electron-packager . \"FiberFix Desktop\" --platform=darwin --arch=arm64 --out=dist --overwrite --asar --extra-resource=../profiles --extra-resource=../hooks --icon=assets/icon.icns --app-bundle-id=id.fiberfix.desktop --app-version=0.2.0 --darwin-dark-mode-support",
+    "package:win": "electron-packager . \"FiberFix Desktop\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --extra-resource=../profiles --extra-resource=../hooks --app-bundle-id=id.fiberfix.desktop --app-version=0.2.0"
   },
   "devDependencies": {
     "@electron/packager": "^19.0.0",

@@ -55,7 +55,12 @@ public class MainActivity extends Activity {
 
     private EditText hostInput;
     private EditText passInput;
+    private EditText wanUser, wanPass, wanVlan, wanPri, ssidInput, ssidPass;
     private Button btnDefault, btnCheck, btnInstall, btnVerify, btnRestart, btnRollback;
+    private Button btnInspect, btnAddWan, btnDeleteWan, btnRemote, btnSsid, btnField;
+    private TextView serviceText;
+    private String selectedWan;
+    private boolean remoteReady;
     private TextView infoModel, infoSoftware, infoHardware, infoSerial, infoPon, infoState;
     private TextView compatChip, compatNote, checkMsg, statusText, verifyChip, warningBox;
     private LinearLayout verifyList;
@@ -133,6 +138,136 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    private EditText labeled(LinearLayout parent, String label, boolean password) {
+        TextView l = text(label, 12, C_MUTED, true);
+        l.setPadding(0, dp(8), 0, dp(4));
+        parent.addView(l);
+        EditText e = makeInput("", password);
+        parent.addView(e);
+        return e;
+    }
+
+    private void showService(Provision.Snapshot s) {
+        if (s == null) return;
+        remoteReady = s.remoteReady;
+        selectedWan = s.wans.isEmpty() ? null : s.wans.get(0).index;
+        StringBuilder sb = new StringBuilder();
+        if (s.wans.isEmpty()) sb.append("Belum ada WAN.\n");
+        for (Provision.Wan w : s.wans) {
+            sb.append(w.name.isEmpty() ? ("WAN " + w.index) : w.name)
+                    .append(" · ").append(w.serviceName).append(' ').append(w.ipModeName)
+                    .append(" VLAN ").append(w.vlan).append('/').append(w.priority)
+                    .append(w.connected ? " · " + w.ip : " · belum terhubung")
+                    .append('\n');
+        }
+        sb.append("Route: ").append(s.routeEnabled ? "aktif" : "mati");
+        if (!s.routeWan.isEmpty()) sb.append(" → ").append(s.routeWan);
+        sb.append("\nHTTPS: ").append(s.httpsEnabled ? "aktif" : "mati");
+        sb.append("\nRemote: ").append(s.remoteEnabled ? "aktif" : "mati");
+        if (!s.wifi.isEmpty()) {
+            sb.append("\nSSID: ");
+            for (int i = 0; i < s.wifi.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(s.wifi.get(i).ssid);
+            }
+        }
+        serviceText.setText(sb.toString().trim());
+    }
+
+    private void runProvision(String label, java.util.concurrent.Callable<Provision.Result> job) {
+        if (busy || !checkOk) return;
+        setBusy(true, label + "…");
+        appendLog("=== " + label + " ===");
+        executor.execute(() -> {
+            Provision.Result res;
+            try {
+                res = job.call();
+            } catch (Exception e) {
+                res = new Provision.Result();
+                res.error = e.getMessage();
+            }
+            Provision.Result done = res;
+            runOnUiThread(() -> {
+                if (done.service != null) showService(done.service);
+                if (done.ok) {
+                    statusText.setText(label + " selesai.");
+                    showNote(checkMsg, label + " selesai.", 0);
+                } else {
+                    statusText.setText(label + " gagal.");
+                    showNote(checkMsg, done.error == null ? "Gagal. Lihat log." : done.error, 2);
+                }
+                setBusy(false, null);
+            });
+        });
+    }
+
+    private void runField() {
+        if (busy || !checkOk) return;
+        setBusy(true, "Menyiapkan lalu patch…");
+        appendLog("=== Siapkan & Patch ===");
+        final String host = host();
+        final String pw = passInput.getText().toString();
+        final String user = wanUser.getText().toString();
+        final String pass = wanPass.getText().toString();
+        final String vlan = wanVlan.getText().toString();
+        final String pri = wanPri.getText().toString();
+        final String ssid = ssidInput.getText().toString();
+        final String ssidPw = ssidPass.getText().toString();
+        final int ssidNo = 1;
+        executor.execute(() -> {
+            FiberFixEngine.Logger log = makeLogger();
+            Provision.Result prep = new Provision.Result();
+            FiberFixEngine.WebClient web = new FiberFixEngine.WebClient(host);
+            try {
+                web.login(profile.loginUser, pw);
+                log.log("Login web berhasil.");
+                Provision.Snapshot snap = Provision.read(web);
+                if (!snap.pppoeUp) {
+                    if (user.trim().isEmpty() || pass.isEmpty() || vlan.trim().isEmpty()) {
+                        throw new FiberFixEngine.FiberException("PPPoE belum terhubung. Isi username, password, VLAN, dan priority.");
+                    }
+                    log.log("Menambah WAN karena PPPoE belum naik.");
+                    Provision.addWan(web, snap, user, pass, vlan, pri);
+                    snap = null;
+                    long start = System.currentTimeMillis();
+                    while (System.currentTimeMillis() - start < 90000) {
+                        snap = Provision.read(web);
+                        if (snap.pppoeUp) break;
+                        log.log("PPPoE belum dapat IP. Menunggu...");
+                        Thread.sleep(4000);
+                    }
+                    if (snap == null || !snap.pppoeUp) throw new FiberFixEngine.FiberException("WAN tersimpan, tetapi PPPoE belum dapat IP.");
+                }
+                Provision.configureRemote(web, snap, log);
+                if (!ssid.trim().isEmpty()) Provision.setSsid(web, Provision.read(web), ssidNo, ssid, ssidPw);
+                prep.service = Provision.read(web);
+                if (!prep.service.remoteReady) throw new FiberFixEngine.FiberException("Akses remote belum lengkap. Patch tidak dijalankan.");
+                prep.ok = true;
+            } catch (Exception e) {
+                prep.error = e.getMessage();
+                log.log("ERROR: " + e.getMessage());
+            } finally {
+                web.logout();
+            }
+            FiberFixEngine.OperationResult patch = null;
+            if (prep.ok) patch = FiberFixEngine.installPatch(getAssets(), host, pw, log);
+            Provision.Result shown = prep;
+            FiberFixEngine.OperationResult patched = patch;
+            runOnUiThread(() -> {
+                if (shown.service != null) showService(shown.service);
+                if (patched != null && patched.checks != null && !patched.checks.isEmpty()) renderVerify(patched.checks, patched.warnings);
+                if (patched != null && patched.ok) {
+                    statusText.setText("Siapkan & Patch selesai.");
+                    showNote(checkMsg, "WAN, remote, dan patch selesai.", 0);
+                } else {
+                    statusText.setText("Siapkan & Patch gagal.");
+                    showNote(checkMsg, shown.error != null ? shown.error : (patched != null && patched.error != null ? patched.error : "Gagal. Lihat log."), 2);
+                }
+                setBusy(false, null);
+            });
+        });
+    }
+
     private EditText makeInput(String value, boolean password) {
         EditText e = new EditText(this);
         e.setText(value);
@@ -192,7 +327,7 @@ public class MainActivity extends Activity {
         try {
             profile = FiberFixEngine.loadDefaultProfile(getAssets());
             passInput.setText(profile.defaultAdminPassword);
-            appendLog("FiberFix Teknisi v0.1.0 siap. Profil tersedia: " + profile.displayName);
+            appendLog("FiberFix Teknisi v0.2.0 siap. Profil tersedia: " + profile.displayName);
             appendLog("Hubungkan HP ke Wi-Fi/LAN ONU, pastikan password admin benar, lalu klik Cek Modem.");
         } catch (Exception e) {
             appendLog("ERROR memuat profil: " + e.getMessage());
@@ -224,7 +359,7 @@ public class MainActivity extends Activity {
         tlp.leftMargin = dp(12);
         titleBox.setLayoutParams(tlp);
         titleBox.addView(text("FiberFix Teknisi", 21, Color.parseColor("#F5F2E8"), true));
-        titleBox.addView(text("Alat teknisi pemasangan patch ONU FiberHome", 11, Color.parseColor("#CBD7DD"), false));
+        titleBox.addView(text("WAN, akses remote, dan patch ONU FiberHome", 11, Color.parseColor("#CBD7DD"), false));
         header.addView(titleBox);
         root.addView(header);
 
@@ -318,6 +453,50 @@ public class MainActivity extends Activity {
         dev.addView(compatNote);
         content.addView(dev);
 
+        LinearLayout svc = card();
+        svc.addView(cardTitle("WAN & Akses Remote"));
+        TextView svcSub = text("PPPoE harus dapat IP dulu. Route, HTTPS, dan remote control diaktifkan sebelum patch.", 12, C_MUTED, false);
+        svcSub.setPadding(0, dp(2), 0, dp(8));
+        svc.addView(svcSub);
+        serviceText = text("Belum dibaca. Tekan Cek Layanan setelah Cek Modem.", 12, C_INK, false);
+        serviceText.setPadding(dp(10), dp(8), dp(10), dp(8));
+        serviceText.setBackground(rounded(Color.parseColor("#F8F5EC"), 10, C_LINE, 1));
+        svc.addView(serviceText);
+        wanUser = labeled(svc, "Username PPPoE", false);
+        wanPass = labeled(svc, "Password PPPoE", true);
+        wanVlan = labeled(svc, "VLAN (1–4094)", false);
+        wanVlan.setInputType(InputType.TYPE_CLASS_NUMBER);
+        wanPri = labeled(svc, "Priority (0–7)", false);
+        wanPri.setInputType(InputType.TYPE_CLASS_NUMBER);
+        wanPri.setText("0");
+        ssidInput = labeled(svc, "SSID 1 opsional", false);
+        ssidPass = labeled(svc, "Password Wi-Fi (wajib jika SSID diubah)", true);
+        btnInspect = makeButton("Cek Layanan", C_SURFACE, C_INK, C_LINE);
+        btnAddWan = makeButton("Tambah WAN", C_SURFACE, C_INK, C_LINE);
+        btnDeleteWan = makeButton("Hapus WAN terakhir dicek", C_SURFACE, C_RED, Color.parseColor("#D8B5B5"));
+        btnRemote = makeButton("Siapkan Remote", C_SURFACE, C_INK, C_LINE);
+        btnSsid = makeButton("Set SSID", C_SURFACE, C_INK, C_LINE);
+        btnField = makeButton("Siapkan & Patch", C_TEAL, Color.WHITE, Color.parseColor("#0B5448"));
+        btnInspect.setOnClickListener(v -> runProvision("Cek Layanan", () -> Provision.inspect(host(), passInput.getText().toString(), profile, makeLogger())));
+        btnAddWan.setOnClickListener(v -> confirmThenRun("Tambah WAN PPPoE?", "VLAN " + wanVlan.getText() + " priority " + wanPri.getText() + ". LAN 1–4 dan SSID 1 diikat ke WAN ini.", "Tambah", () -> runProvision("Tambah WAN", () -> Provision.add(host(), passInput.getText().toString(), profile, wanUser.getText().toString(), wanPass.getText().toString(), wanVlan.getText().toString(), wanPri.getText().toString(), makeLogger()))));
+        btnDeleteWan.setOnClickListener(v -> {
+            if (selectedWan == null) {
+                showNote(checkMsg, "Tekan Cek Layanan, lalu hapus hanya jika satu WAN yang ingin dihapus sedang terpilih dari hasil cek.", 2);
+                return;
+            }
+            confirmThenRun("Hapus WAN?", "WAN index " + selectedWan + " akan dihapus. Internet pada VLAN itu terputus.", "Hapus", () -> runProvision("Hapus WAN", () -> Provision.delete(host(), passInput.getText().toString(), profile, selectedWan, makeLogger())));
+        });
+        btnRemote.setOnClickListener(v -> confirmThenRun("Siapkan akses remote?", "Default route diarahkan ke WAN yang sedang dapat IP, lalu HTTPS dan remote control diaktifkan. ONU tidak di-reboot.", "Siapkan", () -> runProvision("Siapkan Remote", () -> Provision.remote(host(), passInput.getText().toString(), profile, makeLogger()))));
+        btnSsid.setOnClickListener(v -> confirmThenRun("Ubah SSID 1?", "SSID 2.4 GHz utama menjadi \"" + ssidInput.getText() + "\". Password Wi-Fi wajib diisi ulang. Wi-Fi bisa putus sebentar.", "Set SSID", () -> runProvision("Set SSID", () -> Provision.ssid(host(), passInput.getText().toString(), profile, 1, ssidInput.getText().toString(), ssidPass.getText().toString(), makeLogger()))));
+        btnField.setOnClickListener(v -> confirmThenRun("Siapkan lalu pasang patch?", "Jika PPPoE belum naik dan isian WAN lengkap, WAN baru dibuat. Lalu route, HTTPS, remote control, dan patch. ONU reboot saat patch.", "Lanjutkan", this::runField));
+        svc.addView(btnInspect);
+        svc.addView(btnAddWan);
+        svc.addView(btnDeleteWan);
+        svc.addView(btnRemote);
+        svc.addView(btnSsid);
+        svc.addView(btnField);
+        content.addView(svc);
+
         // Actions card
         LinearLayout act = card();
         act.addView(cardTitle("Tindakan"));
@@ -329,11 +508,18 @@ public class MainActivity extends Activity {
         btnVerify = makeButton("2. Verifikasi Rule", C_SURFACE, C_INK, C_LINE);
         btnRestart = makeButton("Restart ONU", C_SURFACE, C_INK, C_LINE);
         btnRollback = makeButton("Rollback", C_SURFACE, C_RED, Color.parseColor("#D8B5B5"));
-        btnInstall.setOnClickListener(v -> confirmThenRun(
+        btnInstall.setOnClickListener(v -> {
+            if (!remoteReady) {
+                showNote(checkMsg, "Patch ditahan. Jalankan Cek Layanan dan Siapkan Remote dulu. PPPoE harus dapat IP, route, HTTPS, dan remote control harus aktif.", 2);
+                statusText.setText("Patch ditahan: akses remote belum siap.");
+                return;
+            }
+            confirmThenRun(
                 "Pasang Patch FiberFix?",
-                "Aplikasi akan login admin, mengunggah bootstrap, dan ONU akan REBOOT otomatis (±1–2 menit). Setelah online, hook final dipasang, diverifikasi, lalu akses debug ditutup otomatis.",
+                "Akses remote sudah siap. ONU akan REBOOT otomatis (±1–2 menit), lalu hook dipasang supaya pengaturan remote tidak hilang.",
                 "Pasang Patch",
-                () -> runOperation("install", "Memasang patch…")));
+                () -> runOperation("install", "Memasang patch…"));
+        });
         btnVerify.setOnClickListener(v -> confirmThenRun(
                 "Verifikasi Rule?",
                 "Verifikasi memasang ulang hook final lewat bootstrap sementara dan ONU akan REBOOT otomatis (±1–2 menit).",
@@ -481,11 +667,27 @@ public class MainActivity extends Activity {
         btnVerify.setEnabled(op);
         btnRestart.setEnabled(op);
         btnRollback.setEnabled(op);
+        if (btnInspect != null) {
+            btnInspect.setEnabled(op);
+            btnAddWan.setEnabled(op);
+            btnDeleteWan.setEnabled(op);
+            btnRemote.setEnabled(op);
+            btnSsid.setEnabled(op);
+            btnField.setEnabled(op);
+        }
         float alpha = op ? 1f : 0.45f;
         btnInstall.setAlpha(alpha);
         btnVerify.setAlpha(alpha);
         btnRestart.setAlpha(alpha);
         btnRollback.setAlpha(alpha);
+        if (btnInspect != null) {
+            btnInspect.setAlpha(alpha);
+            btnAddWan.setAlpha(alpha);
+            btnDeleteWan.setAlpha(alpha);
+            btnRemote.setAlpha(alpha);
+            btnSsid.setAlpha(alpha);
+            btnField.setAlpha(alpha);
+        }
     }
 
     private String time() {

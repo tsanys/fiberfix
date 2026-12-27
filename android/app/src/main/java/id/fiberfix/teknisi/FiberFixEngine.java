@@ -208,7 +208,7 @@ public class FiberFixEngine {
         return m.find() ? stripHtml(m.group(1)) : "";
     }
 
-    private static String parseToken(String html) {
+    static String parseToken(String html) {
         Matcher m = Pattern.compile("var\\s+token\\s*=\\s*[\"']?([A-Za-z0-9_-]+)").matcher(html == null ? "" : html);
         return m.find() ? m.group(1) : "";
     }
