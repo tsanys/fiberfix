@@ -17,6 +17,12 @@ Alat teknisi untuk memasang patch firewall/remote-management pada ONU FiberHome
 
 Artefak rilis tersedia di halaman **Releases** repo ini.
 
+## Download v0.1.0
+
+- [FiberFix Desktop 0.1.0 — macOS Apple Silicon](https://github.com/tsanys/fiberfix/releases/download/v0.1.0/FiberFix-Desktop-0.1.0-macOS-arm64.zip)
+- [FiberFix Teknisi 0.1.0 — Android APK](https://github.com/tsanys/fiberfix/releases/download/v0.1.0/FiberFix-Teknisi-0.1.0.apk)
+- [SHA256SUMS.txt](https://github.com/tsanys/fiberfix/releases/download/v0.1.0/SHA256SUMS.txt)
+
 ## Fitur
 
 - **Cek Modem** — login web admin, baca model/software/hardware/serial, cocokkan
